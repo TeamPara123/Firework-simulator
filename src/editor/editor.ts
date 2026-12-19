@@ -1,6 +1,6 @@
 import { nl } from '../i18n/nl';
 import { flightTime } from '../engine/shells';
-import { makeCue, nearestPosition, newId, type Cue, type Show } from '../show/model';
+import { makeCue, maxBackShift, nearestPosition, newId, type Cue, type Show } from '../show/model';
 import type { ShowPlayer } from '../show/player';
 import type { StoredSong } from '../show/store';
 import { h, toast } from '../ui/dom';
@@ -191,7 +191,10 @@ export class Editor {
     else if (e.key === 'Escape') { if (this.recordKey) this.toggleRecord(); else s.select([]); }
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const d = e.key === 'ArrowLeft' ? -step : step;
-      if (s.selection.size) s.change(show => { for (const c of show.cues) if (s.selection.has(c.id)) c.t = Math.max(0, Math.round(c.t + d)); }, 'nudge');
+      if (s.selection.size) {
+        const shift = Math.max(d, Math.min(0, maxBackShift(s.selectedCues)));   // never launch before 0:00
+        s.change(show => { for (const c of show.cues) if (s.selection.has(c.id)) c.t = Math.round(c.t + shift); }, 'nudge');
+      }
       else { p.seek(p.position + d); this.timeline.follow(p.position); this.sync(); }
     }
     else if (e.key === 'Home') { p.seek(0); this.timeline.follow(0); this.sync(); }
@@ -213,6 +216,8 @@ export class Editor {
     if (!cues.length) return;
     const s = this.state, start = Math.min(...cues.map(c => c.t)), ids = new Set(s.show.positions.map(p => p.id));
     const copies = cues.map(c => ({ ...structuredClone(c), id: newId(), t: Math.round(c.t - start + at), positionId: ids.has(c.positionId) ? c.positionId : s.show.positions[0].id }));
+    const behind = Math.max(0, maxBackShift(copies));   // > 0: a copy would launch before 0:00
+    for (const c of copies) c.t += behind;
     s.change(show => { show.cues.push(...copies); });
     s.select(copies.map(c => c.id));
   }

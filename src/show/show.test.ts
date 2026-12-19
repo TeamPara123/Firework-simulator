@@ -5,7 +5,7 @@ import { flightTime } from '../engine/shells';
 import { TapTempo, estimateBpm, snapToBeat } from './bpm';
 import { History } from './history';
 import { ShowPlayer } from './player';
-import { ShowFormatError, makeCue, nearestPosition, newShow, parseShow, resolveColor, serializeShow, showEnd, type Show } from './model';
+import { ShowFormatError, earliestBang, makeCue, maxBackShift, nearestPosition, newShow, parseShow, resolveColor, serializeShow, showEnd, type Show } from './model';
 
 const NAMES = ['A', 'B', 'C', 'D', 'E'];
 
@@ -191,5 +191,15 @@ describe('show player', () => {
     player.play();
     expect(fired).toHaveLength(1);
     expect(fired[0].late).toBeCloseTo(0.2);
+  });
+});
+
+describe('earliest burst', () => {
+  it('keeps the launch at 0:00 or later', () => {
+    const low = { t: 0, target: { y: 0.6 } }, high = { t: 3000, target: { y: 0.2 } };
+    expect(earliestBang(low)).toBe(Math.ceil(flightTime(0.6) * 1000));
+    // A group can only move back until its first rocket launches at 0:00.
+    expect(maxBackShift([high])).toBe(-(3000 - earliestBang(high)));
+    expect(maxBackShift([low, high])).toBeGreaterThan(0);
   });
 });

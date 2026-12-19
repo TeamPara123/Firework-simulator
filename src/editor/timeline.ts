@@ -4,7 +4,7 @@ import { COLOR_HUES, flightTime, type ColorId, type EffectId } from '../engine/s
 import type { Song } from '../audio/music';
 import { PEAKS_PER_SECOND } from '../audio/music';
 import { snapToBeat } from '../show/bpm';
-import { makeCue, newId, type Cue } from '../show/model';
+import { earliestBang, makeCue, maxBackShift, newId, type Cue } from '../show/model';
 import { formatTime } from '../ui/time';
 import type { Brush, EditorState } from './state';
 
@@ -184,8 +184,8 @@ export class Timeline {
     d.moved = true;
     const a = d.orig.get(d.anchor.id)!;
     const dt = this.snap(a.t + ((x - d.x) / s.pxPerSec) * 1000, new Set(d.orig.keys()), e.altKey && !d.copied) - a.t;
-    const minT = Math.min(...[...d.orig.values()].map(o => o.t));
-    const shift = Math.max(dt, -minT), dTrack = Math.round((y - d.y) / TRACK_H), n = this.tracks.length;
+    const moving = s.show.cues.filter(c => d.orig.has(c.id)).map(c => ({ t: d.orig.get(c.id)!.t, target: c.target }));
+    const shift = Math.max(dt, Math.min(0, maxBackShift(moving))), dTrack = Math.round((y - d.y) / TRACK_H), n = this.tracks.length;
     s.change(show => {
       for (const c of show.cues) {
         const o = d.orig.get(c.id);
@@ -223,6 +223,7 @@ export class Timeline {
     const s = this.state, p = this.tracks[track], brush = { ...s.brush, ...b };
     const cue = makeCue({ positionId: p.id, t, target: { x: p.x, y: 0.22 + Math.random() * 0.2 }, effect: brush.effect, color: brush.color, size: brush.size });
     cue.count = brush.count; cue.intervalMs = brush.intervalMs; cue.fan = brush.fan;
+    cue.t = Math.max(cue.t, earliestBang(cue));
     s.change(show => { show.cues.push(cue); });
     s.select([cue.id]);
     this.hooks.preview(cue);

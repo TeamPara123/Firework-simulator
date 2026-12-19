@@ -1,5 +1,5 @@
 import {
-  COLOR_IDS, EFFECT_IDS, EFFECTS, SIZE_IDS, type ColorId, type EffectId, type SizeId,
+  COLOR_IDS, EFFECT_IDS, EFFECTS, SIZE_IDS, flightTime, type ColorId, type EffectId, type SizeId,
 } from '../engine/shells';
 import { seeded } from '../util/random';
 
@@ -9,6 +9,16 @@ import { seeded } from '../util/random';
  * so a show looks the same on any screen.
  */
 export const SHOW_VERSION = 2;
+
+/** The earliest a cue can burst: its rocket has to be launched at 0:00 or later. */
+export function earliestBang(cue: { target: { y: number } }): number {
+  return Math.ceil(flightTime(cue.target.y) * 1000);
+}
+
+/** How far a group of cues may move back in time (a negative number, or 0). */
+export function maxBackShift(cues: { t: number; target: { y: number } }[]): number {
+  return cues.length ? -Math.min(...cues.map(c => c.t - earliestBang(c))) : 0;
+}
 
 export interface Show {
   version: typeof SHOW_VERSION;

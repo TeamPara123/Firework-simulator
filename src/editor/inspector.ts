@@ -1,7 +1,7 @@
 import { nl } from '../i18n/nl';
 import { COLOR_HUES, COLOR_IDS, EFFECT_IDS, SIZE_IDS } from '../engine/shells';
 import { TapTempo } from '../show/bpm';
-import type { Cue } from '../show/model';
+import { earliestBang, maxBackShift, type Cue } from '../show/model';
 import type { StoredSong } from '../show/store';
 import { h } from '../ui/dom';
 import type { EditorState } from './state';
@@ -88,8 +88,10 @@ export class Inspector {
     track.addEventListener('change', () => this.edit('track', c => { c.positionId = track.value; }));
     this.refreshers.push(() => { if (document.activeElement !== track) track.value = this.first()?.positionId ?? ''; });
 
-    const time = this.number(nl.editor.time, 0, 3600, 0.01, c => c.t / 1000, (c, v, d) => { c.t = Math.max(0, Math.round(n > 1 ? c.t + d * 1000 : v * 1000)); }, 'time');
-    const height = this.slider(nl.editor.height, 0.05, 0.85, 0.01, c => 1 - c.target.y - 0.1, (c, v) => { c.target.y = Math.min(0.85, Math.max(0.05, 0.9 - v)); }, 'y');
+    const time = this.number(nl.editor.time, 0, 3600, 0.01, c => c.t / 1000, (c, v, d) => {
+      c.t = n > 1 ? Math.round(c.t + d * 1000) : Math.max(earliestBang(c), Math.round(v * 1000));
+    }, 'time', d => Math.max(d, Math.min(0, maxBackShift(this.state.selectedCues)) / 1000));   // a group moves together, never before 0:00
+    const height = this.slider(nl.editor.height, 0.05, 0.85, 0.01, c => 1 - c.target.y - 0.1, (c, v) => { c.target.y = Math.min(0.85, Math.max(0.05, 0.9 - v)); c.t = Math.max(c.t, earliestBang(c)); }, 'y');
     const across = this.slider(nl.editor.across, 0, 1, 0.01, c => c.target.x, (c, v) => { c.target.x = v; }, 'x');
     const count = this.number(nl.editor.count, 1, 50, 1, c => c.count, (c, v) => { c.count = Math.round(v); }, 'count');
     const interval = this.number(nl.editor.interval, 30, 2000, 10, c => c.intervalMs, (c, v) => { c.intervalMs = Math.round(v); }, 'interval');
@@ -112,12 +114,12 @@ export class Inspector {
 
   /** A number field; with several blocks selected, time fields move all by the same amount. */
   private number(label: string, min: number, max: number, step: number, get: (c: Cue) => number,
-    set: (c: Cue, v: number, delta: number) => void, key: string): HTMLElement {
+    set: (c: Cue, v: number, delta: number) => void, key: string, limitDelta = (d: number) => d): HTMLElement {
     const input = h('input', { class: 'input', type: 'number', min, max, step });
     input.addEventListener('change', () => {
       const v = Math.min(max, Math.max(min, Number(input.value))), f = this.first();
       if (!f || Number.isNaN(v)) return;
-      const delta = v - get(f);
+      const delta = limitDelta(v - get(f));   // worked out once, before any block changes
       this.edit(key, c => set(c, v, delta));
     });
     this.refreshers.push(() => {
