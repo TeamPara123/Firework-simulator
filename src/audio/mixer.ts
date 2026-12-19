@@ -2,7 +2,7 @@
  * The audio graph: one AudioContext, a bus per kind of sound, a shared reverb (lake and shores),
  * and the noise buffers the synth plays from. Created on the first user gesture (browsers require that).
  */
-export type BusId = 'fireworks' | 'crowd';
+export type BusId = 'fireworks' | 'crowd' | 'music';
 export interface BusSetting { on: boolean; volume: number }
 export type MixSettings = Record<BusId, BusSetting>;
 
@@ -10,12 +10,12 @@ const STORAGE_KEY = 'vuurwerk-geluid-v2';
 const V1_KEY = 'vuurwerk-geluid-v1';
 
 export function loadMix(): MixSettings {
-  const mix: MixSettings = { fireworks: { on: true, volume: 1 }, crowd: { on: true, volume: 1 } };
+  const mix: MixSettings = { fireworks: { on: true, volume: 1 }, crowd: { on: true, volume: 1 }, music: { on: true, volume: 1 } };
   try {
     const v2 = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (v2) { for (const k of Object.keys(mix) as BusId[]) Object.assign(mix[k], v2[k]); return mix; }
     const v1 = JSON.parse(localStorage.getItem(V1_KEY) || 'null');   // carry over v1's choices once
-    if (v1) { Object.assign(mix.fireworks, rename(v1.vuur)); Object.assign(mix.crowd, rename(v1.pub)); }
+    if (v1) { Object.assign(mix.fireworks, rename(v1.vuur)); Object.assign(mix.crowd, rename(v1.pub)); Object.assign(mix.music, rename(v1.muz)); }
   } catch { /* defaults */ }
   return mix;
 }
@@ -35,6 +35,8 @@ export class Mixer {
   readonly fireHall: GainNode;
   readonly crowd: GainNode;
   readonly hall: GainNode;
+  /** Songs go straight to the speakers, past the compressor, so the fireworks don't pump the music. */
+  readonly music: GainNode;
 
   constructor(private mix: MixSettings) {
     const ctx = (this.ctx = new AudioContext());
@@ -53,6 +55,7 @@ export class Mixer {
     const wet = ctx.createGain(); wet.gain.value = 0.4;
     this.hall.connect(conv); conv.connect(wet); wet.connect(comp);
 
+    this.music = ctx.createGain(); this.music.connect(ctx.destination);
     this.crowd = ctx.createGain(); this.crowd.connect(master);
     const crowdSend = ctx.createGain(); crowdSend.gain.value = 0.3; this.crowd.connect(crowdSend); crowdSend.connect(this.hall);
     this.fire = ctx.createGain(); this.fire.connect(master);
@@ -71,7 +74,8 @@ export class Mixer {
 
   apply(mix: MixSettings): void {
     this.mix = mix;
-    const t = this.ctx.currentTime, f = mix.fireworks, c = mix.crowd;
+    const t = this.ctx.currentTime, f = mix.fireworks, c = mix.crowd, m = mix.music;
+    this.music.gain.setTargetAtTime(m.on ? m.volume : 0, t, 0.02);
     this.fire.gain.setTargetAtTime(f.on ? f.volume : 0, t, 0.02);
     this.fireHall.gain.setTargetAtTime(f.on ? 1 : 0, t, 0.02);
     this.crowd.gain.setTargetAtTime(c.on ? c.volume : 0, t, 0.02);
@@ -90,6 +94,13 @@ export class Mixer {
     b.start(t, buf === this.noise ? Math.random() * 0.4 : 0);
     if (dur) b.stop(t + dur);
     return b;
+  }
+
+  /** Plays a decoded song on the music bus at context time `when`, from `offsetSec`; returns a stop function. */
+  playBuffer(buffer: AudioBuffer, when: number, offsetSec: number): () => void {
+    const src = this.ctx.createBufferSource(); src.buffer = buffer; src.connect(this.music);
+    src.start(when, offsetSec);
+    return () => { try { src.stop(); } catch { /* already stopped */ } src.disconnect(); };
   }
 
   suspend(): Promise<void> { return this.ctx.suspend(); }

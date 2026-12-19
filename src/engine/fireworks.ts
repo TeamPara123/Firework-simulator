@@ -3,7 +3,7 @@ import { STEP, stepParticles } from './physics';
 import {
   type ColorId, type EffectId, type SizeId, SIZES, STAR, burstHue, burstStars, flightTime, soundDelay,
 } from './shells';
-import { rnd, type Rng } from '../util/random';
+import { rnd, seeded, type Rng } from '../util/random';
 
 export interface ShellOptions { effect: EffectId; color: ColorId; size: SizeId }
 
@@ -11,6 +11,15 @@ export interface ShellOptions { effect: EffectId; color: ColorId; size: SizeId }
 export interface FireworkSounds {
   launch(effect: EffectId, flight: number): void;
   burst(effect: EffectId, delay: number, weight: number): void;
+}
+
+export interface LaunchExtra {
+  /** Launch x in world units; by default halfway between the centre and the target, like v1. */
+  from?: number;
+  /** Seconds of the flight already passed (a shot launched late, or shown mid-flight after a seek). */
+  late?: number;
+  /** Fixed randomness for this shell, so a programmed show looks the same every time. */
+  seed?: number;
 }
 
 export interface Shell extends ShellOptions {
@@ -21,6 +30,7 @@ export interface Shell extends ShellOptions {
   /** Current head position. */
   x: number; y: number;
   rocketClock: number;
+  rng: Rng;
 }
 
 /** Rocket exhaust: one spark per frame at 60 fps in v1. */
@@ -41,28 +51,37 @@ export class Fireworks {
   constructor(private readonly sounds: FireworkSounds, private readonly rng: Rng = Math.random) {}
 
   /**
-   * Launches a shell that bursts at (tx, ty). `centre` is the middle of the sky; shells start halfway
-   * between the centre and the target, like v1, unless `from` gives the launch x.
+   * Launches a shell that bursts at (tx, ty); `centre` is the middle of the sky in world units.
    */
-  launch(tx: number, ty: number, o: ShellOptions, centre: number, from?: number): Shell {
-    const r = this.rng;
-    const sx = from ?? centre + (tx - centre) * 0.5 + rnd(-0.04, 0.04, r);
-    const flight = flightTime(ty);
-    const s: Shell = { ...o, sx, tx, ty, t: 0, flight, x: sx, y: 1, rocketClock: 0 };
+  launch(tx: number, ty: number, o: ShellOptions, centre: number, extra: LaunchExtra = {}): Shell {
+    const r = extra.seed === undefined ? this.rng : seeded(extra.seed);
+    const sx = extra.from ?? centre + (tx - centre) * 0.5 + rnd(-0.04, 0.04, r);
+    const flight = flightTime(ty), late = Math.max(0, extra.late ?? 0);
+    const s: Shell = { ...o, sx, tx, ty, t: 0, flight, x: sx, y: 1, rocketClock: 0, rng: r };
     this.shells.push(s);
-    this.sounds.launch(o.effect, flight);
+    // A shell that is already well on its way makes no launch sound; the rest of its flight still happens.
+    if (late < 0.15) this.sounds.launch(o.effect, flight);
+    if (late > 0) this.advanceShell(s, Math.min(late, flight));
     return s;
   }
+
+  /** Moves a shell forward without leaving exhaust (used for late launches). */
+  private advanceShell(s: Shell, dt: number): void {
+    s.t += dt;
+    const p = Math.min(s.t / s.flight, 1), e = 1 - Math.pow(1 - p, 2.2);
+    s.x = s.sx + (s.tx - s.sx) * p;
+    s.y = 1 + (s.ty - 1) * e;
+  }
+
+  /** Removes everything from the sky (after a jump in a show). */
+  clear(): void { this.shells.length = 0; this.particles.clear(); this.flash = 0; }
 
   /** One fixed simulation step. */
   step(dt: number = STEP): void {
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i];
-      s.t += dt;
-      const p = Math.min(s.t / s.flight, 1), e = 1 - Math.pow(1 - p, 2.2);
-      s.x = s.sx + (s.tx - s.sx) * p;
-      s.y = 1 + (s.ty - 1) * e;
-      if (p >= 1) { this.burst(s); this.shells.splice(i, 1); continue; }
+      this.advanceShell(s, dt);
+      if (s.t >= s.flight) { this.burst(s); this.shells.splice(i, 1); continue; }
       s.rocketClock += dt;
       while (s.rocketClock >= EXHAUST_EVERY) {
         s.rocketClock -= EXHAUST_EVERY;
@@ -77,8 +96,8 @@ export class Fireworks {
   }
 
   private burst(s: Shell): void {
-    const hue = burstHue(s.effect, s.color, this.rng);
-    for (const st of burstStars(s.effect, s.size, this.rng)) {
+    const hue = burstHue(s.effect, s.color, s.rng);
+    for (const st of burstStars(s.effect, s.size, s.rng)) {
       this.particles.add({
         x: s.tx, y: s.ty, vx: st.vx, vy: st.vy, life: st.life, hue,
         drag: st.drag ?? STAR.drag, gravity: st.gravity ?? STAR.gravity, size: st.size ?? STAR.size, flags: st.flags,
@@ -89,6 +108,4 @@ export class Fireworks {
     this.flash = 0.1 + 0.15 * weight;
     this.flashHue = hue;
   }
-
-  clear(): void { this.shells.length = 0; this.particles.clear(); this.flash = 0; }
 }

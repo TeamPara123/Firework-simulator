@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { Transport } from '../engine/clock';
+import { Scheduler, expandShots } from '../engine/scheduler';
+import { flightTime } from '../engine/shells';
+import { TapTempo, estimateBpm, snapToBeat } from './bpm';
+import { History } from './history';
+import { ShowFormatError, makeCue, nearestPosition, newShow, parseShow, resolveColor, serializeShow, showEnd, type Show } from './model';
+
+const NAMES = ['A', 'B', 'C', 'D', 'E'];
+
+function showWith(...cues: Parameters<typeof makeCue>[0][]): Show {
+  const s = newShow('Test', NAMES);
+  s.cues = cues.map(makeCue);
+  return s;
+}
+
+describe('show model', () => {
+  it('survives a round trip through JSON', () => {
+    const s = showWith({ positionId: 'p2', t: 1234, target: { x: 0.3, y: 0.4 }, effect: 'willow', color: 'auto', size: 'L' });
+    s.music = { songId: 'x', songName: 'Liedje', offsetMs: 0 }; s.bpm = 120;
+    expect(parseShow(JSON.parse(serializeShow(s)))).toEqual(s);
+  });
+
+  it('refuses files that are not a show', () => {
+    expect(() => parseShow({ version: 1 })).toThrow(ShowFormatError);
+    expect(() => parseShow(null)).toThrow(ShowFormatError);
+    const bad = JSON.parse(serializeShow(showWith({ positionId: 'p1', t: 0, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' })));
+    bad.cues[0].effect = 'rocket-launcher';
+    expect(() => parseShow(bad)).toThrow(ShowFormatError);
+    bad.cues[0].effect = 'peony'; bad.cues[0].positionId = 'nowhere';
+    expect(() => parseShow(bad)).toThrow(ShowFormatError);
+  });
+
+  it('clamps values from a file into range', () => {
+    const raw = JSON.parse(serializeShow(showWith({ positionId: 'p1', t: 0, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' })));
+    raw.cues[0].count = 9999; raw.cues[0].target.y = 7;
+    const s = parseShow(raw);
+    expect(s.cues[0].count).toBe(50);
+    expect(s.cues[0].target.y).toBe(1);
+  });
+
+  it('turns "auto" into a fixed colour, gold for a willow', () => {
+    expect(resolveColor('willow', 'auto', 1)).toBe('gold');
+    expect(resolveColor('peony', 'auto', 1)).not.toBe('auto');
+    expect(resolveColor('peony', 'blue', 1)).toBe('blue');
+  });
+
+  it('knows its end and the nearest launch spot', () => {
+    const s = showWith({ positionId: 'p1', t: 1000, target: { x: 0.1, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    s.cues[0].count = 5; s.cues[0].intervalMs = 100;
+    expect(showEnd(s)).toBe(1400);
+    expect(nearestPosition(s.positions, 0.62).id).toBe('p4');
+  });
+});
+
+describe('scheduler', () => {
+  it('launches a shell its flight time before the cue, so it bursts on the cue', () => {
+    const s = showWith({ positionId: 'p3', t: 5000, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const [shot] = expandShots(s);
+    expect(shot.launch).toBeCloseTo(5000 - flightTime(0.3) * 1000);
+    expect(shot.from).toBe(0.5);
+  });
+
+  it('fires each shot once, with how late it is', () => {
+    const s = showWith({ positionId: 'p1', t: 2000, target: { x: 0.1, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const sch = new Scheduler(); sch.load(s);
+    const launch = expandShots(s)[0].launch;
+    expect(sch.advance(launch - 10)).toHaveLength(0);
+    const due = sch.advance(launch + 16);
+    expect(due).toHaveLength(1);
+    expect(due[0].late).toBeCloseTo(16);
+    expect(sch.advance(launch + 32)).toHaveLength(0);
+  });
+
+  it('expands a cake into shots spread over its fan', () => {
+    const s = showWith({ positionId: 'p1', t: 1000, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    Object.assign(s.cues[0], { count: 3, intervalMs: 200, fan: 40 });
+    const shots = expandShots(s);
+    expect(shots.map(x => x.bang)).toEqual([1000, 1200, 1400]);
+    expect(shots.map(x => x.angle)).toEqual([-20, 0, 20]);
+    expect(new Set(shots.map(x => x.seed)).size).toBe(3);
+  });
+
+  it('after a jump, puts the shells that are in the air back mid-flight', () => {
+    const s = showWith({ positionId: 'p1', t: 3000, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const sch = new Scheduler(); sch.load(s);
+    const shot = expandShots(s)[0];
+    const mid = (shot.launch + shot.bang) / 2;
+    const due = sch.seek(mid);
+    expect(due).toHaveLength(1);
+    expect(due[0].late).toBeCloseTo(mid - shot.launch);
+    expect(sch.seek(shot.bang + 10)).toHaveLength(0);
+  });
+});
+
+describe('transport', () => {
+  it('follows the clock while playing and holds still when paused', () => {
+    let now = 10;
+    const tr = new Transport({ now: () => now });
+    tr.play(); now = 12;
+    expect(tr.position).toBeCloseTo(2000);
+    tr.pause(); now = 20;
+    expect(tr.position).toBeCloseTo(2000);
+    tr.seek(500); tr.play(); now = 21;
+    expect(tr.position).toBeCloseTo(1500);
+  });
+
+  it('starts the song at the right place after a seek', () => {
+    let now = 0;
+    const starts: [number, number][] = [];
+    const tr = new Transport({ now: () => now });
+    tr.setMusic({ start: (when, offset) => { starts.push([when, offset]); return () => undefined; } }, 60000);
+    tr.seek(12000); now = 5; tr.play();
+    expect(starts).toEqual([[5, 12]]);
+  });
+});
+
+describe('history', () => {
+  it('undoes and redoes snapshots', () => {
+    const h = new History<{ n: number }>();
+    let state = { n: 1 };
+    h.record(state); state = { n: 2 };
+    h.record(state); state = { n: 3 };
+    state = h.undo(state)!; expect(state.n).toBe(2);
+    state = h.undo(state)!; expect(state.n).toBe(1);
+    expect(h.undo(state)).toBeNull();
+    state = h.redo(state)!; expect(state.n).toBe(2);
+    h.record(state); expect(h.canRedo).toBe(false);
+  });
+});
+
+describe('tempo', () => {
+  it('finds the tempo of a steady pulse', () => {
+    const step = 0.01, bpm = 128, env = new Float32Array(3000);
+    for (let i = 0; i < env.length; i++) env[i] = ((i * step) % (60 / bpm)) < 0.03 ? 1 : 0.1;
+    expect(estimateBpm(env, step)).toBeCloseTo(bpm, 0);
+  });
+  it('returns null without a pulse', () => {
+    expect(estimateBpm(new Float32Array(3000).fill(0.5), 0.01)).toBeNull();
+  });
+  it('taps a tempo and snaps to the beat', () => {
+    const tap = new TapTempo();
+    expect(tap.tap(0)).toBeNull(); tap.tap(500);
+    expect(tap.tap(1000)).toBe(120);
+    expect(snapToBeat(1240, 120)).toBe(1000);
+    expect(snapToBeat(1260, 120)).toBe(1500);
+  });
+});
