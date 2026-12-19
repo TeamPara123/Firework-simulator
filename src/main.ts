@@ -8,8 +8,17 @@ import { SkyRenderer } from './engine/render/sky';
 import { clampTarget, makeViewport, worldWidth, type Viewport } from './engine/world';
 import { Mixer, loadMix, saveMix } from './audio/mixer';
 import { Synth, fireworkSounds } from './audio/synth';
+import { SongLibrary } from './audio/library';
+import type { Song } from './audio/music';
+import { cueShots, type Shot } from './engine/scheduler';
+import { Editor } from './editor/editor';
+import { newShow, type Cue, type Show } from './show/model';
+import { ShowPlayer } from './show/player';
+import { listShows, saveShow } from './show/store';
 import { Playbar } from './ui/playbar';
+import { PlaybackBar } from './ui/playback';
 import { SettingsPanel } from './ui/settings';
+import { ShowsDialog } from './ui/shows';
 import { h, toast } from './ui/dom';
 import { rnd } from './util/random';
 
@@ -20,12 +29,17 @@ let mixer: Mixer | null = null;
 let synth: Synth | null = null;
 let paused = false;
 let viewport: Viewport;
+/** play: free play; show: a saved show playing full screen; edit: the editor below the sky. */
+let mode: 'play' | 'show' | 'edit' = 'play';
+let editor: Editor | null = null;
 
 /** Audio may only start after a user gesture; the first click or key creates it. */
 function startAudio(): void {
   if (!mixer) { mixer = new Mixer(mix); synth = new Synth(mixer); }
   else if (!paused) void mixer.resume();
 }
+
+function ensureAudio(): Mixer { startAudio(); return mixer!; }
 
 const fireworks = new Fireworks(fireworkSounds(() => synth, () => mixer?.now ?? 0));
 const scene = new Scene();
@@ -69,29 +83,152 @@ function setPaused(on: boolean): void {
   if (on) toast(nl.paused);
 }
 
+// ---- Shows ----
+/** Launches one programmed shot; positions in a show are fractions of the screen, so it looks the same anywhere. */
+function fireShot(shot: Shot, lateSec: number): void {
+  const W = worldWidth(viewport), ty = shot.target.y;
+  const t = clampTarget(viewport, shot.target.x * W + Math.tan((shot.angle * Math.PI) / 180) * (1 - ty), ty);
+  fireworks.launch(t.x, t.y, { effect: shot.cue.effect, color: shot.cue.color, size: shot.cue.size }, W / 2,
+    { from: shot.from * W, late: lateSec, seed: shot.seed });
+}
+
+/** Plays one block in the sky now, from its own launch spot ("try it"). */
+function previewCue(cue: Cue): void {
+  ensureAudio();
+  const show = editor?.state.show, from = show?.positions.find(p => p.id === cue.positionId)?.x ?? cue.target.x;
+  for (const shot of cueShots(cue, from)) setTimeout(() => fireShot(shot, 0), shot.k * cue.intervalMs);
+}
+
+const library = new SongLibrary(() => ensureAudio().ctx);
+const player = new ShowPlayer({
+  clock: { now: () => ensureAudio().ctx.currentTime },
+  playMusic: (buffer, when, offset) => ensureAudio().playBuffer(buffer, when, offset),
+  fire: fireShot,
+  jumped: () => { fireworks.clear(); renderer.clear(); },
+  ended: () => playback.sync(),
+});
+
+/** The show's song, or null (with a message when it can't be played). */
+async function loadSong(show: Show): Promise<Song | null> {
+  if (!show.music) return null;
+  try {
+    const song = await library.load(show.music.songId);
+    if (!song) toast(nl.shows.missingSong(show.music.songName));
+    return song;
+  } catch { toast(nl.editor.songFailed); return null; }
+}
+
+function leavePlay(): void {
+  playbar.setAutoShow(false);
+  setPaused(false);
+  settings.close();
+  ensureAudio();
+}
+
+async function playShow(show: Show): Promise<void> {
+  leavePlay();
+  mode = 'show';
+  document.body.classList.add('show-playing');
+  player.load(show, await loadSong(show));
+  player.seek(0);
+  player.play();
+  playback.show(show.name);
+}
+function stopShow(): void {
+  player.unload();
+  playback.hide();
+  document.body.classList.remove('show-playing');
+  mode = 'play';
+}
+
+async function editShow(show: Show): Promise<void> {
+  leavePlay();
+  mode = 'edit';
+  editor = new Editor(show, {
+    player,
+    preview: previewCue,
+    songs: () => library.list(),
+    chooseSong: async (_, id) => {
+      const ed = editor!;
+      if (!id) { ed.state.change(s => { s.music = undefined; }); player.load(ed.state.show, null); return; }
+      toast(nl.editor.loadingSong);
+      try {
+        const song = await library.load(id);
+        if (!song) return;
+        ed.state.change(s => { s.music = { songId: song.id, songName: song.name, offsetMs: 0 }; if (!s.bpm && song.bpm) s.bpm = song.bpm; });
+        player.load(ed.state.show, song);
+      } catch { toast(nl.editor.songFailed); }
+    },
+    addSongs: files => library.add(files),
+    close: () => void closeEditor(),
+  });
+  document.body.classList.add('editing');
+  document.getElementById('app')!.append(editor.el);
+  resize();
+  player.load(show, await loadSong(show));
+  editor.state.subscribe(() => { if (editor && player.show !== editor.state.show) player.load(editor.state.show, player.song); });
+  editor.opened();
+}
+async function createShow(): Promise<void> {
+  let n = 1;
+  try { n = (await listShows()).length + 1; } catch { /* first show */ }
+  const show = newShow(nl.shows.defaultName(n), nl.positions);
+  await saveShow(show).catch(() => toast(nl.shows.storageFailed));
+  await editShow(show);
+}
+async function closeEditor(): Promise<void> {
+  if (!editor) return;
+  const ed = editor;
+  editor = null;
+  await ed.closed();
+  player.unload();
+  ed.el.remove();
+  document.body.classList.remove('editing');
+  mode = 'play';
+  resize();
+}
+
 // ---- UI ----
 const playbar = new Playbar({
   salvo, finale, setAutoShow, setPaused,
   toggleSettings: () => settings.toggle(),
+  openShows: () => void showsDialog.open(),
+  createShow: () => void createShow(),
 });
+const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow() });
+const playback = new PlaybackBar(player, stopShow);
 const settings = new SettingsPanel(sceneChoice, mix, {
   sceneChanged(c) { saveScene(c); scene.build(viewport, c); },
   mixChanged(m) { saveMix(m); mixer?.apply(m); },
 });
 const tip = h('div', { class: 'tip' }, nl.tip);
 document.getElementById('app')!.append(
-  canvas, h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}logo.png`, alt: nl.logoAlt }), tip, playbar.el, settings.el,
+  canvas, h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}logo.png`, alt: nl.logoAlt }), tip, playbar.el, settings.el, showsDialog.el, playback.el,
 );
 
 canvas.addEventListener('pointerdown', e => {
   if (settings.isOpen) { settings.close(); return; }   // first click outside only closes the panel
-  const u = viewport.horizon;
-  fire(e.clientX / u, e.clientY / u);
+  if (showsDialog.isOpen) { showsDialog.close(); return; }
+  const r = canvas.getBoundingClientRect(), u = viewport.horizon, x = (e.clientX - r.left) / u, y = (e.clientY - r.top) / u;
+  if (editor) {
+    ensureAudio();
+    const t = clampTarget(viewport, x, y);
+    editor.skyClick(t.x / worldWidth(viewport), t.y);
+    return;
+  }
+  fire(x, y);
 });
 
 addEventListener('keydown', e => {
+  if (mode === 'edit' || showsDialog.isOpen) return;   // the editor has its own keys
   if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
+  if (mode === 'show') {
+    if (e.key === ' ') { e.preventDefault(); player.toggle(); playback.sync(); }
+    else if (e.key === 'Escape') stopShow();
+    return;
+  }
+  if (k === 'e') { void createShow(); return; }
   if (e.key === ' ') { e.preventDefault(); fire(...randomSpot()); }
   else if (k === 'x') salvo();
   else if (k === 'f') finale();
@@ -103,7 +240,8 @@ addEventListener('keydown', e => {
 
 // ---- Size ----
 function resize(): void {
-  viewport = makeViewport(innerWidth, innerHeight, devicePixelRatio);
+  const r = canvas.getBoundingClientRect();
+  viewport = makeViewport(r.width || innerWidth, r.height || innerHeight, devicePixelRatio);
   renderer.resize(viewport);
   scene.build(viewport, sceneChoice);
 }
@@ -118,6 +256,8 @@ function frame(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (!paused) {
+    player.tick();
+    editor?.tick();
     stepper.advance(dt);
     renderer.draw(fireworks, scene, sceneChoice, dt);
   }
