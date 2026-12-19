@@ -43,6 +43,8 @@ export function expandShots(show: Show): Shot[] {
   return shots.sort((a, b) => a.launch - b.launch);
 }
 
+const MAX_GAP = 500;
+
 export interface DueShot { shot: Shot; /** How far into its flight the shot already is, ms. */ late: number }
 
 export class Scheduler {
@@ -63,9 +65,13 @@ export class Scheduler {
     return this.shots.filter(s => s.launch <= pos && s.bang > pos).map(shot => ({ shot, late: pos - shot.launch }));
   }
 
-  /** Shots launched in (previous position, pos]. A jump backwards is treated as a seek. */
+  /**
+   * Shots launched in (previous position, pos]. A jump backwards, or forwards by more than half a second
+   * (the tab was in the background while the music played on), is treated as a seek: the shots that should
+   * have burst meanwhile are skipped instead of all going off at once.
+   */
   advance(pos: number): DueShot[] {
-    if (pos < this.last) return this.seek(pos);
+    if (pos < this.last || pos - this.last > MAX_GAP) return this.seek(pos);
     const from = this.last;
     this.last = pos;
     const due: DueShot[] = [];

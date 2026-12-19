@@ -24,6 +24,8 @@ export class ShowPlayer {
   private readonly scheduler = new Scheduler();
   show: Show | null = null;
   song: Song | null = null;
+  /** After a jump while paused, the shells in the air at the new position still have to be put back. */
+  private reseed = true;
 
   constructor(private readonly hooks: PlayerHooks) {
     this.transport = new Transport(hooks.clock);
@@ -55,7 +57,9 @@ export class ShowPlayer {
 
   play(): void {
     if (this.position >= this.duration - 50) this.seek(0);
-    this.fireAll(this.scheduler.seek(this.position));
+    // After a plain pause the shells are still in the sky; only after a jump are they put back.
+    if (this.reseed) this.fireAll(this.scheduler.seek(this.position));
+    this.reseed = false;
     this.transport.play();
   }
   pause(): void { this.transport.pause(); }
@@ -66,7 +70,7 @@ export class ShowPlayer {
     this.transport.seek(pos);
     this.hooks.jumped?.();
     const inFlight = this.scheduler.seek(pos);
-    if (this.isPlaying) this.fireAll(inFlight);
+    if (this.isPlaying) this.fireAll(inFlight); else this.reseed = true;
   }
 
   /** Call once per frame. */

@@ -13,7 +13,6 @@ export interface PlaybarActions {
   setPaused(on: boolean): void;
   toggleSettings(): void;
   openShows(): void;
-  createShow(): void;
 }
 
 /**
@@ -73,16 +72,14 @@ export class Playbar {
     this.pauseButton.addEventListener('click', () => actions.setPaused(!this.pausedOn));
     this.settingsButton = h('button', { class: 'btn icon', 'aria-label': nl.actions.settings, title: `${nl.actions.settings} (${nl.keys.settings})`, 'aria-haspopup': 'dialog' }, '⚙');
     this.settingsButton.addEventListener('click', () => actions.toggleSettings());
+    // "Show maken" lives in the shows list (and on E), so the bar stays one row on a laptop.
     const shows = h('button', { class: 'btn' }, nl.shows.button);
     shows.addEventListener('click', () => actions.openShows());
-    const make = h('button', { class: 'btn' }, nl.shows.make, h('kbd', {}, 'E'));
-    make.addEventListener('click', () => actions.createShow());
 
     this.el = h('div', { class: 'bar' },
       effects, h('span', { class: 'sep' }), colors, h('span', { class: 'sep' }), sizes, h('span', { class: 'sep' }),
       h('div', { class: 'group' }, salvo, finale, this.autoButton), h('span', { class: 'sep' }),
-      h('div', { class: 'group' }, shows, make), h('span', { class: 'sep' }),
-      h('div', { class: 'group' }, this.pauseButton, this.settingsButton));
+      h('div', { class: 'group' }, shows, this.pauseButton, this.settingsButton));
     document.body.append(label);
     this.sync();
   }

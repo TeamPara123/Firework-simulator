@@ -25,6 +25,8 @@ export class EditorState {
   snap: SnapMode = 'beat';
   brush: Brush = { effect: 'peony', color: 'auto', size: 'M', count: 1, intervalMs: 150, fan: 0 };
   clipboard: Cue[] = [];
+  /** Changed since opening; an untouched new show is never saved. */
+  private dirty = false;
 
   private listeners: (() => void)[] = [];
   private saveTimer = 0;
@@ -67,13 +69,14 @@ export class EditorState {
   /** Saves right away (when leaving the editor). */
   flush(): Promise<unknown> {
     clearTimeout(this.saveTimer);
-    return saveShow(this.show).catch(() => undefined);
+    return this.dirty ? saveShow(this.show).catch(() => undefined) : Promise.resolve();
   }
 
   private changed(): void {
     // Forget selected ids that no longer exist (after undo or delete).
     const ids = new Set(this.show.cues.map(c => c.id));
     for (const id of this.selection) if (!ids.has(id)) this.selection.delete(id);
+    this.dirty = true;
     this.onShowChanged(this.show);
     clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => void saveShow(this.show).catch(() => undefined), 500);

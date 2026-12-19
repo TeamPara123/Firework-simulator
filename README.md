@@ -3,7 +3,7 @@
 Klik op de hemel en de vuurpijl ontploft precies daar. Kies soort, kleur en grootte; elke soort heeft een eigen geluid,
 volledig live gemaakt in de browser.
 
-Met **Show maken** (of `E`) programmeer je een eigen show op een tijdlijn, zoals in een video-editor: één spoor per
+Via **Shows → Nieuwe show** (of `E`) programmeer je een eigen show op een tijdlijn, zoals in een video-editor: één spoor per
 lanceerplek, blokjes slepen, rekken tot een cake, kopiëren met Alt, uitlijnen op de tel van je eigen muziek, en opnemen
 door in de lucht te klikken terwijl het liedje speelt. Shows blijven op het apparaat bewaard en kun je exporteren als
 `.json`.

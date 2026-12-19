@@ -4,6 +4,7 @@ import { Scheduler, expandShots } from '../engine/scheduler';
 import { flightTime } from '../engine/shells';
 import { TapTempo, estimateBpm, snapToBeat } from './bpm';
 import { History } from './history';
+import { ShowPlayer } from './player';
 import { ShowFormatError, makeCue, nearestPosition, newShow, parseShow, resolveColor, serializeShow, showEnd, type Show } from './model';
 
 const NAMES = ['A', 'B', 'C', 'D', 'E'];
@@ -144,5 +145,51 @@ describe('tempo', () => {
     expect(tap.tap(1000)).toBe(120);
     expect(snapToBeat(1240, 120)).toBe(1000);
     expect(snapToBeat(1260, 120)).toBe(1500);
+  });
+});
+
+describe('show player', () => {
+  function setup() {
+    let now = 0;
+    const fired: { bang: number; late: number }[] = [];
+    const player = new ShowPlayer({
+      clock: { now: () => now },
+      playMusic: () => () => undefined,
+      fire: (shot, late) => fired.push({ bang: shot.bang, late }),
+    });
+    const s = showWith(
+      { positionId: 'p1', t: 3000, target: { x: 0.1, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' },
+      { positionId: 'p2', t: 6000, target: { x: 0.3, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' },
+    );
+    player.load(s, null);
+    return { player, fired, tick: (sec: number) => { now += sec; player.tick(); } };
+  }
+
+  it('fires each shot once across a pause', () => {
+    const { player, fired, tick } = setup();
+    player.play();
+    for (let i = 0; i < 150; i++) tick(1 / 60);   // 2.5 s: the first shell is in the air
+    expect(fired).toHaveLength(1);
+    player.pause(); tick(1);
+    player.play();
+    for (let i = 0; i < 300; i++) tick(1 / 60);
+    expect(fired.map(f => f.bang)).toEqual([3000, 6000]);
+  });
+
+  it('skips what should have burst during a long gap instead of firing it all at once', () => {
+    const { player, fired, tick } = setup();
+    player.play();
+    tick(1 / 60);
+    tick(7);   // the tab was hidden; the clock ran on to 7 s
+    expect(fired).toHaveLength(0);
+  });
+
+  it('puts the shells in the air back after a jump', () => {
+    const { player, fired } = setup();
+    const launch = 3000 - flightTime(0.3) * 1000;
+    player.seek(launch + 200);
+    player.play();
+    expect(fired).toHaveLength(1);
+    expect(fired[0].late).toBeCloseTo(0.2);
   });
 });

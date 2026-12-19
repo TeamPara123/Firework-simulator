@@ -14,7 +14,7 @@ import { cueShots, type Shot } from './engine/scheduler';
 import { Editor } from './editor/editor';
 import { newShow, type Cue, type Show } from './show/model';
 import { ShowPlayer } from './show/player';
-import { listShows, saveShow } from './show/store';
+import { listShows } from './show/store';
 import { Playbar } from './ui/playbar';
 import { PlaybackBar } from './ui/playback';
 import { SettingsPanel } from './ui/settings';
@@ -129,10 +129,12 @@ async function playShow(show: Show): Promise<void> {
   leavePlay();
   mode = 'show';
   document.body.classList.add('show-playing');
-  player.load(show, await loadSong(show));
+  playback.show(show.name);
+  const song = await loadSong(show);
+  if (mode !== 'show') return;   // stopped while the song was loading
+  player.load(show, song);
   player.seek(0);
   player.play();
-  playback.show(show.name);
 }
 function stopShow(): void {
   player.unload();
@@ -162,19 +164,20 @@ async function editShow(show: Show): Promise<void> {
     addSongs: files => library.add(files),
     close: () => void closeEditor(),
   });
+  const ed = editor;
   document.body.classList.add('editing');
-  document.getElementById('app')!.append(editor.el);
+  document.getElementById('app')!.append(ed.el);
   resize();
-  player.load(show, await loadSong(show));
-  editor.state.subscribe(() => { if (editor && player.show !== editor.state.show) player.load(editor.state.show, player.song); });
-  editor.opened();
+  player.load(show, null);
+  ed.state.subscribe(() => { if (editor === ed && player.show !== ed.state.show) player.load(ed.state.show, player.song); });
+  ed.opened();
+  const song = await loadSong(show);
+  if (editor === ed && song) player.load(ed.state.show, song);   // the editor may have been closed meanwhile
 }
 async function createShow(): Promise<void> {
   let n = 1;
   try { n = (await listShows()).length + 1; } catch { /* first show */ }
-  const show = newShow(nl.shows.defaultName(n), nl.positions);
-  await saveShow(show).catch(() => toast(nl.shows.storageFailed));
-  await editShow(show);
+  await editShow(newShow(nl.shows.defaultName(n), nl.positions));   // saved once something is added
 }
 async function closeEditor(): Promise<void> {
   if (!editor) return;
@@ -193,7 +196,6 @@ const playbar = new Playbar({
   salvo, finale, setAutoShow, setPaused,
   toggleSettings: () => settings.toggle(),
   openShows: () => void showsDialog.open(),
-  createShow: () => void createShow(),
 });
 const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow() });
 const playback = new PlaybackBar(player, stopShow);
@@ -255,10 +257,11 @@ let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  if (!paused) {
-    player.tick();
-    editor?.tick();
+  const frozen = mode === 'show' && !player.isPlaying;   // a paused show holds the sky still
+  if (!paused && !frozen) {
     stepper.advance(dt);
+    player.tick();   // after the step: a shot launched late already carries this frame in its `late`
+    editor?.tick();
     renderer.draw(fireworks, scene, sceneChoice, dt);
   }
   requestAnimationFrame(frame);
