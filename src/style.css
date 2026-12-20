@@ -93,10 +93,30 @@ body.bar-folded .tip { opacity: 0; }
 .effect canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
 .effect:hover { border-color: var(--line); }
 .effect[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 16px rgba(255, 184, 77, 0.35); }
-.effect-name {
-  position: fixed; z-index: 4; pointer-events: none; padding: 4px 8px; border-radius: 6px; font-size: 12px;
-  background: var(--panel-solid); border: 1px solid var(--line); transform: translate(-50%, -100%);
+/* The chosen effect in the bar; the others open in a picker above it. */
+.effect-pick { padding: 0 10px 0 2px; gap: 8px; min-height: 46px; }
+.effect-pick canvas.effect { width: 40px; height: 40px; border: 0; pointer-events: none; }
+.effect-pick-name { min-width: 92px; text-align: left; font-weight: 600; }
+.effect-pick .caret { color: var(--muted); font-size: 11px; }
+.effect-pick[aria-expanded="true"] { border-color: var(--accent); }
+.effect-pop {
+  position: fixed; z-index: 4; left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 92px); width: min(720px, calc(100vw - 24px));
+  max-height: calc(100vh - 140px); overflow: auto;
+  padding: 10px 12px 12px; border-radius: 16px; border: 1px solid var(--line);
+  background: var(--panel-solid); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
+.effect-pop[hidden] { display: none; }
+.effect-pop h4 { margin: 6px 2px 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.effect-pop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px; }
+.pop-effect {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 12px;
+  border: 1px solid transparent; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer;
+}
+.pop-effect:hover, .pop-effect:focus-visible { background: var(--button-hover); }
+.pop-effect canvas.effect { width: 50px; height: 50px; pointer-events: none; }
+.pop-effect[aria-pressed="true"] canvas.effect { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 16px rgba(255, 184, 77, 0.35); }
+.pop-effect[aria-pressed="true"] { color: #fff; }
 
 .swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
 .swatch[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
@@ -187,6 +207,7 @@ body.recording #sky { cursor: cell; box-shadow: inset 0 0 0 3px var(--danger); }
 .ed-palette h3, .ed-inspector h3 { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .ed-palette small { color: var(--muted); }
 .pal-effects { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.pal-group { margin: 8px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .pal-effect {
   display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 3px; border-radius: 9px; border: 1px solid transparent;
   background: var(--button); cursor: grab; font-size: 12px; text-align: left;

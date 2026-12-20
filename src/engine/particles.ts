@@ -5,6 +5,14 @@
 export const FLAG_TRAIL = 1;   // leaves a short fading trail behind
 export const FLAG_FLICKER = 2; // flickers (crackle)
 export const FLAG_STAR = 4;    // a star of a burst (not a trail or exhaust spark): changes colour as it burns
+export const FLAG_STROBE = 8;  // blinks
+export const FLAG_CHANGE = 16; // switches to another colour halfway (see CHANGE_SHIFT)
+export const FLAG_SPLIT = 32;  // splits into four (crossette) after SPLIT_AGE seconds
+
+/** Hue turn of a colour-changing star; white turns red. */
+export const CHANGE_SHIFT = 150;
+export const SPLIT_AGE = 0.5;
+export const changedHue = (hue: number): number => (hue === WHITE ? 0 : (hue + CHANGE_SHIFT) % 360);
 
 /** Hue for white light; other hues are 0..359. */
 export const WHITE = -1;

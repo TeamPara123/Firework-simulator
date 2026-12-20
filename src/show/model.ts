@@ -1,5 +1,5 @@
 import {
-  COLOR_IDS, EFFECT_IDS, EFFECTS, SIZE_IDS, flightTime, type ColorId, type EffectId, type SizeId,
+  COLOR_HUES, COLOR_IDS, EFFECT_IDS, EFFECTS, SIZE_IDS, leadTime, shapeOf, type ColorId, type EffectId, type SizeId,
 } from '../engine/shells';
 import { seeded } from '../util/random';
 
@@ -10,13 +10,13 @@ import { seeded } from '../util/random';
  */
 export const SHOW_VERSION = 2;
 
-/** The earliest a cue can burst: its rocket has to be launched at 0:00 or later. */
-export function earliestBang(cue: { target: { y: number } }): number {
-  return Math.ceil(flightTime(cue.target.y) * 1000);
+/** The earliest a cue can burst: its rocket has to be launched at 0:00 or later (ground effects: right at 0:00). */
+export function earliestBang(cue: { effect: EffectId; target: { y: number } }): number {
+  return Math.ceil(leadTime(cue.effect, cue.target.y) * 1000);
 }
 
 /** How far a group of cues may move back in time (a negative number, or 0). */
-export function maxBackShift(cues: { t: number; target: { y: number } }[]): number {
+export function maxBackShift(cues: { t: number; effect: EffectId; target: { y: number } }[]): number {
   return cues.length ? -Math.min(...cues.map(c => c.t - earliestBang(c))) : 0;
 }
 
@@ -85,10 +85,11 @@ export function newShow(name: string, positionNames: readonly string[]): Show {
 
 const FIXED_COLORS = COLOR_IDS.filter((c): c is Exclude<ColorId, 'auto'> => c !== 'auto');
 
-/** Picks the colour a cue gets for "auto": gold for willows, otherwise a random fixed colour. */
+/** Picks the colour a cue gets for "auto": the effect's own (gold willows, white salutes), else a random fixed one. */
 export function resolveColor(effect: EffectId, color: ColorId, seed: number): Exclude<ColorId, 'auto'> {
   if (color !== 'auto') return color;
-  if (EFFECTS[effect].autoHue === 45) return 'gold';
+  const own = EFFECTS[effect].autoHue, match = FIXED_COLORS.find(c => COLOR_HUES[c] === own);
+  if (own !== undefined && match) return match;
   return FIXED_COLORS[Math.floor(seeded(seed)() * (FIXED_COLORS.length - 1))];   // never white by chance
 }
 
@@ -99,7 +100,7 @@ export function makeCue(p: {
   return {
     id: newId(), positionId: p.positionId, t: Math.max(0, Math.round(p.t)), target: { y: p.target.y }, angle: p.angle ?? 0,
     effect: p.effect, color: resolveColor(p.effect, p.color, seed), size: p.size, seed,
-    count: 1, intervalMs: DEFAULT_INTERVAL, fan: 0,
+    ...shapeOf(p.effect),
   };
 }
 

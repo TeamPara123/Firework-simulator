@@ -1,5 +1,5 @@
 import type { Cue, Show } from '../show/model';
-import { flightTime } from './shells';
+import { leadTime } from './shells';
 
 /**
  * Turns a show into shots and tells the engine which to launch as the transport moves.
@@ -24,7 +24,7 @@ export interface Shot {
 
 /** The shots of one cue, launched from `from` (fraction of the screen width). */
 export function cueShots(cue: Cue, from: number): Shot[] {
-  const flight = flightTime(cue.target.y) * 1000, shots: Shot[] = [];
+  const flight = leadTime(cue.effect, cue.target.y) * 1000, shots: Shot[] = [];
   for (let k = 0; k < cue.count; k++) {
     const bang = cue.t + k * cue.intervalMs;
     const angle = cue.angle + (cue.count > 1 ? (k / (cue.count - 1) - 0.5) * cue.fan : 0);

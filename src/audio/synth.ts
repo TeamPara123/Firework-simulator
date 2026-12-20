@@ -1,5 +1,5 @@
 import type { BusId, Mixer } from './mixer';
-import type { EffectId } from '../engine/shells';
+import { kindOf, type EffectId } from '../engine/shells';
 import type { FireworkSounds } from '../engine/fireworks';
 import { rnd } from '../util/random';
 
@@ -136,7 +136,8 @@ export class Synth {
 }
 
 /** Each effect has its own sound: `launch` for the flight up, `burst` for the explosion (t = moment of the bang). */
-type EffectSound = { launch(s: Synth, t: number, flight: number): void; burst(s: Synth, t: number, w: number): void };
+type EffectSound = { launch(s: Synth, t: number, flight: number): void; burst(s: Synth, t: number, w: number, dur?: number): void };
+const quiet = () => {};
 
 export const EFFECT_SOUNDS: Record<EffectId, EffectSound> = {
   peony: {
@@ -187,19 +188,84 @@ export const EFFECT_SOUNDS: Record<EffectId, EffectSound> = {
       s.cheer(t + 0.3, 1);
     },
   },
+  dahlia: {
+    launch: (s, t, d) => s.whistle(t, 450, 800, d, 0.04),
+    burst: (s, t, w) => { s.bang(t, 0.55 + 0.4 * w, 800, 0.5); s.hiss(t + 0.2, 1.5, 0.05, 2500); s.cheer(t + 0.3, w); },
+  },
+  palm: {
+    launch: (s, t, d) => s.whistle(t, 260, 520, d, 0.05),
+    burst: (s, t, w) => { s.bang(t, 0.65 + 0.35 * w, 450, 0.32); s.hiss(t + 0.1, 1.9, 0.08, 1800); s.cheer(t + 0.4, w); },
+  },
+  kamuro: {
+    launch: (s, t, d) => s.whistle(t, 240, 460, d, 0.045),
+    burst: (s, t, w) => {
+      s.bang(t, 0.55 + 0.4 * w, 600, 0.4); s.hiss(t + 0.15, 1.9, 0.1, 3000);
+      for (let i = 0; i < 10; i++) s.bang(t + rnd(0.5, 2.4), rnd(0.05, 0.1), 6000, 7);
+      s.cheer(t + 0.6, w);
+    },
+  },
+  crossette: {
+    launch: (s, t, d) => s.whistle(t, 700, 1300, d, 0.035),
+    burst: (s, t, w) => {
+      s.bang(t, 0.4 + 0.3 * w, 1200, 0.8);
+      for (let i = 0; i < 8; i++) s.bang(t + 0.5 + rnd(0, 0.12), rnd(0.12, 0.2), 2200, 1.4);   // the stars cracking open
+      s.cheer(t + 0.7, w * 0.8);
+    },
+  },
+  strobe: {
+    launch: (s, t, d) => s.whistle(t, 900, 1600, d, 0.03),
+    burst: (s, t, w) => {
+      s.bang(t, 0.35, 1400, 0.9);
+      for (let i = 0; i < 20; i++) s.bang(t + 0.2 + i * 0.09 + rnd(0, 0.03), 0.07, 5000, 6);
+      s.cheer(t + 0.4, w * 0.6);
+    },
+  },
+  change: {
+    launch: (s, t, d) => s.whistle(t, 600, 1100, d, 0.035),
+    burst: (s, t, w) => { s.bang(t, 0.5 + 0.4 * w, 900, 0.55); s.bell(t + 0.9, 740, 0.05); s.cheer(t + 0.3, w); },
+  },
+  double: {
+    launch: (s, t, d) => s.whistle(t, 500, 1000, d, 0.04),
+    burst: (s, t, w) => { s.bang(t, 0.4 + 0.3 * w, 1000, 0.7); s.bang(t + 0.55, 0.55 + 0.4 * w, 800, 0.5); s.cheer(t + 0.8, w); },
+  },
+  salute: {
+    launch: (s, t, d) => s.whistle(t, 400, 700, d, 0.025),
+    burst: (s, t, w) => { s.bang(t, 1, 2400, 1.25); s.bang(t + 0.01, 0.6 + 0.3 * w, 500, 0.3); s.cheer(t + 0.35, 0.5 + 0.5 * w); },
+  },
+  candle: {   // a dull pop from the tube, a soft crackle where the ball burns out
+    launch: (s, t) => s.bloop(t, 220, 90, 0.25),
+    burst: (s, t) => s.bang(t, 0.06, 0, 5),
+  },
+  fancake: {
+    launch: (s, t) => s.bloop(t, 260, 100, 0.22),
+    burst: quiet,
+  },
+  mine: {
+    launch: quiet,
+    burst: (s, t, w) => { s.bang(t, 0.5 + 0.3 * w, 700, 0.6); s.hiss(t, 1.2, 0.08, 2500); s.cheer(t + 0.4, w * 0.6); },
+  },
+  fountain: {
+    launch: quiet,
+    burst: (s, t, _w, dur = 0.2) => {   // one hiss lasts at most 1.9 s: a longer spray chains them
+      for (let k = 0; k < dur; k += 1.6) s.hiss(t + k, Math.min(1.9, dur - k + 0.15), 0.05, 2800);
+    },
+  },
 };
+
+/** Effects whose stray whistles after the burst would sound wrong. */
+const NO_STRAYS = new Set<EffectId>(['scream', 'candle', 'fancake', 'mine', 'fountain', 'salute']);
 
 /** Connects the engine to the synth: mortar + whistle on launch, the effect's bang plus stray whistles on burst. */
 export function fireworkSounds(getSynth: () => Synth | null, now: () => number): FireworkSounds {
   return {
     launch(effect, flight) {
       const s = getSynth(); if (!s) return;
-      const t = now(); s.mortar(t, flight); EFFECT_SOUNDS[effect].launch(s, t, flight);
+      const t = now(); if (kindOf(effect) === 'shell') s.mortar(t, flight); EFFECT_SOUNDS[effect].launch(s, t, flight);
     },
-    burst(effect, delay, weight) {
+    burst(effect, delay, weight, duration) {
       const s = getSynth(); if (!s) return;
-      const t = now() + delay; EFFECT_SOUNDS[effect].burst(s, t, weight);
-      if (effect !== 'scream') for (let i = 0; i < 3; i++) s.whistle(t + rnd(0, 0.6), rnd(2500, 3600), rnd(700, 1200), 0.8, 0.05);
+      const t = now() + delay; EFFECT_SOUNDS[effect].burst(s, t, weight, duration);
+      if (!NO_STRAYS.has(effect)) for (let i = 0; i < 3; i++) s.whistle(t + rnd(0, 0.6), rnd(2500, 3600), rnd(700, 1200), 0.8, 0.05);
     },
   };
 }

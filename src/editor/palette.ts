@@ -1,6 +1,6 @@
 import { nl } from '../i18n/nl';
 import { drawEffectIcon } from '../engine/preview';
-import { COLOR_HUES, COLOR_IDS, EFFECT_IDS, SIZE_IDS } from '../engine/shells';
+import { AIR_EFFECTS, COLOR_HUES, COLOR_IDS, GROUND_EFFECTS, SIZE_IDS, shapeAfterSwitch, type EffectId } from '../engine/shells';
 import { h, pressOnly } from '../ui/dom';
 import type { Brush, EditorState } from './state';
 import { DRAG_TYPE } from './timeline';
@@ -20,22 +20,26 @@ const SHAPE_LABELS = { single: '1×', cake: nl.editor.templates.cake, fan: nl.ed
 export class Palette {
   readonly el: HTMLElement;
   private readonly effectButtons: HTMLButtonElement[] = [];
+  private readonly effectIds: EffectId[] = [];
   private readonly colorButtons: HTMLButtonElement[] = [];
   private readonly sizeButtons: HTMLButtonElement[] = [];
   private readonly shapeButtons: HTMLButtonElement[] = [];
 
   constructor(private readonly state: EditorState) {
-    const list = h('div', { class: 'pal-effects' });
-    for (const id of EFFECT_IDS) {
-      const b = h('button', { class: 'pal-effect', draggable: 'true' }, h('canvas'), h('span', {}, nl.effects[id]));
-      b.addEventListener('click', () => { state.brush.effect = id; this.sync(); });
-      b.addEventListener('dragstart', e => {
-        state.brush.effect = id; this.sync();
-        e.dataTransfer!.setData(DRAG_TYPE, JSON.stringify(state.brush));
-        e.dataTransfer!.effectAllowed = 'copy';
-      });
-      this.effectButtons.push(b); list.append(b);
-    }
+    const groups = ([['air', AIR_EFFECTS], ['ground', GROUND_EFFECTS]] as const).map(([group, ids]) => {
+      const list = h('div', { class: 'pal-effects' });
+      for (const id of ids) {
+        const b = h('button', { class: 'pal-effect', draggable: 'true' }, h('canvas'), h('span', {}, nl.effects[id]));
+        b.addEventListener('click', () => { this.pick(id); });
+        b.addEventListener('dragstart', e => {
+          this.pick(id);
+          e.dataTransfer!.setData(DRAG_TYPE, JSON.stringify(state.brush));
+          e.dataTransfer!.effectAllowed = 'copy';
+        });
+        this.effectButtons.push(b); this.effectIds.push(id); list.append(b);
+      }
+      return [h('h4', { class: 'pal-group' }, nl.effectGroups[group]), list];
+    }).flat();
     const colors = h('div', { class: 'colors' });
     for (const id of COLOR_IDS) {
       const hue = COLOR_HUES[id];
@@ -57,17 +61,24 @@ export class Palette {
       this.shapeButtons.push(b); shapes.append(b);
     }
     this.el = h('aside', { class: 'ed-palette', 'aria-label': nl.editor.palette },
-      h('h3', {}, nl.editor.palette), list, colors, sizes, shapes, h('small', {}, nl.editor.paletteHint));
+      h('h3', {}, nl.editor.palette), ...groups, colors, sizes, shapes, h('small', {}, nl.editor.paletteHint));
     this.sync();
   }
 
   drawIcons(): void {
-    this.effectButtons.forEach((b, i) => drawEffectIcon(b.querySelector('canvas')!, EFFECT_IDS[i], this.state.brush.color, devicePixelRatio));
+    this.effectButtons.forEach((b, i) => drawEffectIcon(b.querySelector('canvas')!, this.effectIds[i], this.state.brush.color, devicePixelRatio));
+  }
+
+  /** Chooses the effect of the next block; ground effects bring their own series (a candle's row of balls). */
+  private pick(id: EffectId): void {
+    const b = this.state.brush;
+    Object.assign(b, shapeAfterSwitch(b.effect, id, b), { effect: id });
+    this.sync();
   }
 
   private sync(): void {
     const b = this.state.brush;
-    pressOnly(this.effectButtons, EFFECT_IDS.indexOf(b.effect));
+    pressOnly(this.effectButtons, this.effectIds.indexOf(b.effect));
     pressOnly(this.colorButtons, COLOR_IDS.indexOf(b.color));
     pressOnly(this.sizeButtons, SIZE_IDS.indexOf(b.size));
     pressOnly(this.shapeButtons, SHAPES.findIndex(s => s.count === b.count && s.fan === b.fan));

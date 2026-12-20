@@ -1,4 +1,4 @@
-import { FLAG_TRAIL, ParticlePool } from './particles';
+import { FLAG_SPLIT, FLAG_STAR, FLAG_TRAIL, ParticlePool, SPLIT_AGE } from './particles';
 
 /** The simulation always advances in steps of this size, whatever the screen's refresh rate. */
 export const STEP = 1 / 120;
@@ -28,6 +28,7 @@ export function stepParticles(p: ParticlePool, dt: number, horizon = 1): void {
     p.y[i] += p.vy[i] * dt;
     p.life[i] -= dt;
     if (p.life[i] <= 0 || p.y[i] > horizon) { p.remove(i); continue; }
+    if ((p.flags[i] & FLAG_SPLIT) && p.maxLife[i] - p.life[i] >= SPLIT_AGE) { split(p, i); continue; }
     if (p.flags[i] & FLAG_TRAIL) {
       p.trailClock[i] += dt;
       if (p.trailClock[i] >= TRAIL_EVERY) {
@@ -36,6 +37,19 @@ export function stepParticles(p: ParticlePool, dt: number, horizon = 1): void {
       }
     }
   }
+}
+
+/** A crossette star splits into four, square to its own path (no randomness: a seeded show stays the same). */
+function split(p: ParticlePool, i: number): void {
+  const base = Math.atan2(p.vy[i], p.vx[i]) + Math.PI / 4, flags = (p.flags[i] & ~FLAG_SPLIT) | FLAG_STAR;
+  for (let k = 0; k < 4; k++) {
+    const a = base + (k * Math.PI) / 2;
+    p.add({
+      x: p.x[i], y: p.y[i], vx: p.vx[i] * 0.3 + Math.cos(a) * 0.14, vy: p.vy[i] * 0.3 + Math.sin(a) * 0.14,
+      life: 0.75, hue: p.hue[i], drag: 2.2, gravity: p.gravity[i], size: p.size[i] * 0.8, flags: flags | FLAG_TRAIL,
+    });
+  }
+  p.remove(i);
 }
 
 /**

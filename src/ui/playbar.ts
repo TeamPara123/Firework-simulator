@@ -1,7 +1,7 @@
 import { nl } from '../i18n/nl';
 import { drawEffectIcon } from '../engine/preview';
 import {
-  COLOR_HUES, COLOR_IDS, EFFECT_IDS, SIZE_IDS, type ColorId, type EffectId, type SizeId,
+  AIR_EFFECTS, COLOR_HUES, COLOR_IDS, GROUND_EFFECTS, SIZE_IDS, type ColorId, type EffectId, type SizeId,
 } from '../engine/shells';
 import type { ShellOptions } from '../engine/fireworks';
 import { h, pressOnly } from './dom';
@@ -30,6 +30,12 @@ export class Playbar {
   private hiddenOn = false;
   readonly choice: ShellOptions = { effect: 'peony', color: 'auto', size: 'M' };
   private readonly effectButtons: HTMLButtonElement[] = [];
+  /** In the order of the picker (sky first, then ground); ←/→ walk through them. */
+  private readonly effectIds: EffectId[] = [...AIR_EFFECTS, ...GROUND_EFFECTS];
+  private readonly effectToggle: HTMLButtonElement;
+  private readonly effectName = h('span', { class: 'effect-pick-name' });
+  /** The effect picker that opens above the bar. */
+  readonly picker: HTMLElement;
   private readonly colorButtons: HTMLButtonElement[] = [];
   private readonly sizeButtons: HTMLButtonElement[] = [];
   private readonly autoButton: HTMLButtonElement;
@@ -39,19 +45,25 @@ export class Playbar {
   private pausedOn = false;
 
   constructor(private readonly actions: PlaybarActions) {
-    const label = h('div', { class: 'effect-name', hidden: true });
-    const effects = h('div', { class: 'group', role: 'group', 'aria-label': nl.groups.effect });
-    for (const id of EFFECT_IDS) {
-      const b = h('button', { class: 'effect', 'aria-label': nl.effects[id], title: nl.effects[id] }, h('canvas'));
-      b.addEventListener('click', () => this.setEffect(id));
-      b.addEventListener('pointerenter', () => {
-        const r = b.getBoundingClientRect();
-        label.textContent = nl.effects[id]; label.style.left = `${r.left + r.width / 2}px`; label.style.top = `${r.top - 6}px`; label.hidden = false;
-      });
-      b.addEventListener('pointerleave', () => { label.hidden = true; });
-      b.removeAttribute('title');   // the floating label replaces the slow native tooltip
-      this.effectButtons.push(b); effects.append(b);
+    // Twenty effects don't fit in the bar: it shows the chosen one, the rest open in a picker above it.
+    this.picker = h('div', { class: 'effect-pop', role: 'dialog', 'aria-label': nl.groups.effect, hidden: true });
+    for (const [group, ids] of [['air', AIR_EFFECTS], ['ground', GROUND_EFFECTS]] as const) {
+      const grid = h('div', { class: 'effect-pop-grid' });
+      for (const id of ids) {
+        const b = h('button', { class: 'pop-effect' }, h('canvas', { class: 'effect' }), h('span', {}, nl.effects[id]));
+        b.addEventListener('click', () => { this.setEffect(id); this.setPicker(false); });
+        this.effectButtons.push(b); grid.append(b);
+      }
+      this.picker.append(h('h4', {}, nl.effectGroups[group]), grid);
     }
+    this.effectToggle = h('button', { class: 'btn effect-pick', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': nl.groups.effect },
+      h('canvas', { class: 'effect' }), this.effectName, h('span', { class: 'caret' }, '▴'));
+    this.effectToggle.addEventListener('click', () => this.setPicker(!this.pickerOpen));
+    document.addEventListener('pointerdown', e => {
+      if (!this.picker.hidden && !this.picker.contains(e.target as Node) && !this.effectToggle.contains(e.target as Node)) this.setPicker(false);
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !this.picker.hidden) { this.setPicker(false); this.effectToggle.focus(); } });
+    const effects = h('div', { class: 'group' }, this.effectToggle);
 
     const colors = h('div', { class: 'colors', role: 'group', 'aria-label': nl.groups.color });
     for (const id of COLOR_IDS) {
@@ -92,7 +104,7 @@ export class Playbar {
       effects, h('span', { class: 'sep' }), colors, h('span', { class: 'sep' }), sizes, h('span', { class: 'sep' }),
       h('div', { class: 'group' }, salvo, finale, this.autoButton), h('span', { class: 'sep' }),
       h('div', { class: 'group' }, shows, this.pauseButton, this.settingsButton), fold);   // the fold tab sits on the bar's edge, not in the row
-    document.body.append(label);
+    document.body.append(this.picker);
     this.sync();
     let stored = false;
     try { stored = localStorage.getItem(HIDDEN_KEY) === '1'; } catch { /* private mode */ }
@@ -101,13 +113,25 @@ export class Playbar {
 
   /** Draws the effect pictures; call after the bar is in the document (the canvases need a size). */
   drawIcons(): void {
-    this.effectButtons.forEach((b, i) => drawEffectIcon(b.querySelector('canvas')!, EFFECT_IDS[i], this.choice.color, devicePixelRatio));
+    drawEffectIcon(this.effectToggle.querySelector('canvas')!, this.choice.effect, this.choice.color, devicePixelRatio);
+    if (this.picker.hidden) return;   // hidden canvases have no size yet: drawn when the picker opens
+    this.effectButtons.forEach((b, i) => drawEffectIcon(b.querySelector('canvas')!, this.effectIds[i], this.choice.color, devicePixelRatio));
   }
 
-  setEffect(id: EffectId): void { this.choice.effect = id; this.sync(); }
+  get pickerOpen(): boolean { return !this.picker.hidden; }
+  setPicker(open: boolean): void {
+    this.picker.hidden = !open;
+    this.effectToggle.setAttribute('aria-expanded', String(open));
+    if (open) { this.drawIcons(); (this.effectButtons[this.effectIds.indexOf(this.choice.effect)] ?? this.effectButtons[0]).focus(); }
+  }
+
+  setEffect(id: EffectId): void {
+    this.choice.effect = id; this.sync();
+    drawEffectIcon(this.effectToggle.querySelector('canvas')!, id, this.choice.color, devicePixelRatio);
+  }
   cycleEffect(step: number): void {
-    const i = EFFECT_IDS.indexOf(this.choice.effect), n = EFFECT_IDS.length;
-    this.setEffect(EFFECT_IDS[(i + step + n) % n]);
+    const ids = this.effectIds, i = ids.indexOf(this.choice.effect), n = ids.length;
+    this.setEffect(ids[(i + step + n) % n]);
   }
   setColor(id: ColorId): void { this.choice.color = id; this.sync(); this.drawIcons(); }
   setSize(id: SizeId): void { this.choice.size = id; this.sync(); }
@@ -129,6 +153,7 @@ export class Playbar {
     this.el.classList.toggle('hidden-bar', on);
     this.el.inert = on;   // no tabbing into a bar you can't see
     this.handle.hidden = !on;
+    if (on) this.setPicker(false);
     document.body.classList.toggle('bar-folded', on);
     if (!remember) return;   // restoring at start-up: nothing else exists yet
     try { localStorage.setItem(HIDDEN_KEY, on ? '1' : '0'); } catch { /* private mode */ }
@@ -137,7 +162,8 @@ export class Playbar {
   }
 
   private sync(): void {
-    pressOnly(this.effectButtons, EFFECT_IDS.indexOf(this.choice.effect));
+    pressOnly(this.effectButtons, this.effectIds.indexOf(this.choice.effect));
+    this.effectName.textContent = nl.effects[this.choice.effect];
     pressOnly(this.colorButtons, COLOR_IDS.indexOf(this.choice.color));
     pressOnly(this.sizeButtons, SIZE_IDS.indexOf(this.choice.size));
   }

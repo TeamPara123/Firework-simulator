@@ -1,6 +1,6 @@
 import { nl } from '../i18n/nl';
 import { drawEffectIcon } from '../engine/preview';
-import { COLOR_HUES, flightTime, type ColorId, type EffectId } from '../engine/shells';
+import { COLOR_HUES, leadTime, type ColorId, type EffectId } from '../engine/shells';
 import type { Song } from '../audio/music';
 import { PEAKS_PER_SECOND } from '../audio/music';
 import { snapToBeat } from '../show/bpm';
@@ -184,7 +184,7 @@ export class Timeline {
     d.moved = true;
     const a = d.orig.get(d.anchor.id)!;
     const dt = this.snap(a.t + ((x - d.x) / s.pxPerSec) * 1000, new Set(d.orig.keys()), e.altKey && !d.copied) - a.t;
-    const moving = s.show.cues.filter(c => d.orig.has(c.id)).map(c => ({ t: d.orig.get(c.id)!.t, target: c.target }));
+    const moving = s.show.cues.filter(c => d.orig.has(c.id)).map(c => ({ t: d.orig.get(c.id)!.t, effect: c.effect, target: c.target }));
     const shift = Math.max(dt, Math.min(0, maxBackShift(moving))), dTrack = Math.round((y - d.y) / TRACK_H), n = this.tracks.length;
     s.change(show => {
       for (const c of show.cues) {
@@ -367,7 +367,7 @@ export class Timeline {
     const hue = COLOR_HUES[cue.color], col = (a: number) => (hue === null || hue < 0 ? `rgba(255,255,255,${a})` : `hsla(${hue},95%,60%,${a})`);
     const mid = (b.y0 + b.y1) / 2;
     // Tail back to the launch: the rocket is in the air during this time.
-    const xl = this.xOf(cue.t - flightTime(cue.target.y) * 1000);
+    const xl = this.xOf(cue.t - leadTime(cue.effect, cue.target.y) * 1000);
     c.fillStyle = col(0.25); c.fillRect(xl, mid - 1, b.x0 - xl, 2);
     c.beginPath(); c.arc(xl, mid, 2.5, 0, Math.PI * 2); c.fill();
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Fireworks, type FireworkSounds } from './fireworks';
 import { FLAG_STAR, ParticlePool } from './particles';
 import { FixedStepper, STEP, stepParticles } from './physics';
-import { EFFECT_IDS, SIZES, burstStars, flightTime } from './shells';
+import { AIR_EFFECTS, EFFECT_IDS, SIZES, STAR, burstStars, flightTime, isGround, launchSpeedFor, leadTime } from './shells';
 import { clampTarget, makeViewport } from './world';
 import { seeded } from '../util/random';
 
@@ -50,8 +50,8 @@ describe('shells', () => {
     expect(flightTime(0.1)).toBeGreaterThan(flightTime(0.6));
   });
 
-  it('gives every effect stars for every size', () => {
-    for (const e of EFFECT_IDS) for (const s of ['S', 'XL'] as const) {
+  it('gives every effect in the sky stars for every size', () => {
+    for (const e of AIR_EFFECTS) for (const s of ['S', 'XL'] as const) {
       const stars = burstStars(e, s, seeded(3));
       expect(stars.length).toBeGreaterThan(5);
       for (const st of stars) { expect(Number.isFinite(st.vx + st.vy)).toBe(true); expect(st.life).toBeGreaterThan(0); }
@@ -144,5 +144,113 @@ describe('light and smoke', () => {
       return out;
     };
     expect(stars(1)).toEqual(stars(9));
+  });
+});
+
+describe('new kinds of fireworks', () => {
+  /** The stars' velocities, sorted: removed sparks reorder the pool, so compare as a set. */
+  const starsOf = (fw: Fireworks) => {
+    const p = fw.particles, out: string[] = [];
+    for (let i = 0; i < p.count; i++) if (p.flags[i] & FLAG_STAR) out.push(`${p.vx[i].toFixed(5)},${p.vy[i].toFixed(5)}`);
+    return out.sort();
+  };
+  const run = (fw: Fireworks, sec: number) => { for (let i = 0; i < Math.round(sec / STEP); i++) fw.step(); };
+
+  it('ground effects have no flight time; Roman candle balls a short one', () => {
+    expect(EFFECT_IDS.filter(isGround)).toEqual(['candle', 'fancake', 'mine', 'fountain']);
+    expect(leadTime('fountain', 0.3)).toBe(0);
+    expect(leadTime('mine', 0.3)).toBe(0);
+    expect(leadTime('candle', 0.3)).toBeGreaterThan(0);
+    expect(leadTime('candle', 0.3)).toBeLessThan(leadTime('peony', 0.3));
+  });
+
+  it('a star shot up from the ground climbs to the height asked for, despite drag', () => {
+    for (const h of [0.3, 0.8]) {
+      const p = new ParticlePool(10);
+      p.add({ x: 0, y: 1, vx: 0, vy: -launchSpeedFor(h, STAR.drag, STAR.gravity), life: 10, hue: 0, drag: STAR.drag, gravity: STAR.gravity, size: 0 });
+      let top = 1;
+      for (let i = 0; i < 3 / STEP; i++) { stepParticles(p, STEP, Infinity); top = Math.min(top, p.y[0]); }
+      expect(Math.abs(1 - top - h)).toBeLessThan(0.015);
+    }
+  });
+
+  it('a Roman candle ball burns out at its height and makes no burst of stars', () => {
+    const fw = new Fireworks(silent(), seeded(1));
+    fw.launch(1, 0.4, { effect: 'candle', color: 'red', size: 'M' }, 1, { from: 1 });
+    run(fw, leadTime('candle', 0.4) - 0.05);
+    expect(fw.shells).toHaveLength(1);
+    expect(fw.shells[0].y).toBeLessThan(0.45);
+    run(fw, 0.1);
+    expect(fw.shells).toHaveLength(0);
+    expect(starsOf(fw).length / 2).toBeLessThan(20);
+  });
+
+  it('a mine throws its stars up at once, a fountain sprays for as long as asked and then stops', () => {
+    const mine = new Fireworks(silent(), seeded(1));
+    mine.launch(1, 0.4, { effect: 'mine', color: 'green', size: 'M' }, 1, { from: 1 });
+    expect(starsOf(mine).length).toBeGreaterThan(20);
+    expect(mine.shells).toHaveLength(0);
+
+    const fw = new Fireworks(silent(), seeded(1));
+    fw.launch(1, 0.4, { effect: 'fountain', color: 'gold', size: 'M' }, 1, { from: 1, duration: 0.5 });
+    expect(fw.pending).toHaveLength(1);
+    run(fw, 0.3);
+    const during = fw.particles.count;
+    expect(during).toBeGreaterThan(30);
+    run(fw, 0.3);
+    expect(fw.pending).toHaveLength(0);
+    fw.launch(1, 0.4, { effect: 'fountain', color: 'gold', size: 'M' }, 1, { from: 1, duration: 2 });
+    fw.clear();
+    expect(fw.pending).toHaveLength(0);
+  });
+
+  it('a double break bursts again later, in another colour, the same with any engine seed', () => {
+    const shape = (seed: number) => {
+      const fw = new Fireworks(silent(), seeded(seed));
+      fw.launch(1, 0.3, { effect: 'double', color: 'red', size: 'M' }, 1, { seed: 42 });
+      run(fw, flightTime(0.3) + 0.02);
+      const first = starsOf(fw).length;
+      expect(fw.pending).toHaveLength(1);
+      run(fw, 0.6);
+      expect(fw.pending).toHaveLength(0);
+      expect(starsOf(fw).length).toBeGreaterThan(first);
+      const hues = new Set<number>();
+      for (let i = 0; i < fw.particles.count; i++) if (fw.particles.flags[i] & FLAG_STAR) hues.add(fw.particles.hue[i]);
+      expect(hues.size).toBe(2);
+      return starsOf(fw);
+    };
+    expect(shape(1)).toEqual(shape(9));
+  });
+
+  it('crossette stars split into four, the same with any engine seed', () => {
+    const shape = (seed: number) => {
+      const fw = new Fireworks(silent(), seeded(seed));
+      fw.launch(1, 0.3, { effect: 'crossette', color: 'green', size: 'M' }, 1, { seed: 42 });
+      run(fw, flightTime(0.3) + 0.02);
+      const before = starsOf(fw).length;
+      run(fw, 0.55);
+      expect(starsOf(fw).length).toBe(before * 4);
+      return starsOf(fw);
+    };
+    expect(shape(1)).toEqual(shape(9));
+  });
+
+  it('a salute flashes much brighter than a peony', () => {
+    const light = (effect: 'salute' | 'peony') => {
+      const fw = new Fireworks(silent(), seeded(1));
+      fw.launch(1, 0.3, { effect, color: 'auto', size: 'M' }, 1, { seed: 3 });
+      run(fw, flightTime(0.3) + 0.01);
+      return fw.lights[fw.lights.length - 1].spike;
+    };
+    expect(light('salute')).toBeGreaterThan(light('peony') * 2);
+  });
+
+  it('a fountain keeps one light, so the lights of bursts are not crowded out', () => {
+    const fw = new Fireworks(silent(), seeded(1));
+    for (const x of [0.5, 1.5]) fw.launch(x, 0.5, { effect: 'fountain', color: 'gold', size: 'M' }, 1, { from: x, duration: 6 });
+    fw.launch(1, 0.3, { effect: 'peony', color: 'red', size: 'M' }, 1, { seed: 1 });
+    run(fw, flightTime(0.3) + 1);
+    expect(fw.lights.filter(l => l.y > 0.9)).toHaveLength(2);
+    expect(fw.lights.some(l => l.hue === 0 && l.y < 0.5)).toBe(true);
   });
 });

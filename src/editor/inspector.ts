@@ -1,5 +1,5 @@
 import { nl } from '../i18n/nl';
-import { COLOR_HUES, COLOR_IDS, EFFECT_IDS, SIZE_IDS } from '../engine/shells';
+import { AIR_EFFECTS, COLOR_HUES, COLOR_IDS, GROUND_EFFECTS, SIZE_IDS, shapeAfterSwitch, type EffectId } from '../engine/shells';
 import { TapTempo } from '../show/bpm';
 import { MAX_ANGLE, earliestBang, maxBackShift, type Cue } from '../show/model';
 import type { StoredSong } from '../show/store';
@@ -59,13 +59,19 @@ export class Inspector {
     const n = this.state.selection.size;
     this.title.textContent = nl.editor.selected(n);
 
-    const effects = h('div', { class: 'ins-grid' });
-    for (const id of EFFECT_IDS) {
-      const b = h('button', { class: 'btn chip' }, nl.effects[id]);
-      b.addEventListener('click', () => { this.edit('effect', c => { c.effect = id; }); this.tryAll(); });
-      effects.append(b);
-      this.refreshers.push(() => b.setAttribute('aria-pressed', String(this.first()?.effect === id)));
+    // Twenty effects: a list in two groups keeps the fields below in view.
+    const effectSelect = h('select', { class: 'input' });
+    for (const [group, ids] of [['air', AIR_EFFECTS], ['ground', GROUND_EFFECTS]] as const) {
+      effectSelect.append(h('optgroup', { label: nl.effectGroups[group] }, ...ids.map(id => h('option', { value: id }, nl.effects[id]))));
     }
+    effectSelect.addEventListener('change', () => {
+      const id = effectSelect.value as EffectId;
+      // A ground effect brings its own series; the burst moves later if the new effect needs longer to get there.
+      this.edit('effect', c => { Object.assign(c, shapeAfterSwitch(c.effect, id, c)); c.effect = id; c.t = Math.max(c.t, earliestBang(c)); });
+      this.tryAll();
+    });
+    this.refreshers.push(() => { if (document.activeElement !== effectSelect) effectSelect.value = this.first()?.effect ?? ''; });
+    const effects = h('label', { class: 'field' }, h('span', {}, nl.groups.effect), effectSelect);
     const colors = h('div', { class: 'colors' });
     for (const id of FIXED_COLORS) {
       const hue = COLOR_HUES[id]!;

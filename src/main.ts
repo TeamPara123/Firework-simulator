@@ -2,7 +2,7 @@ import './style.css';
 import { nl } from './i18n/nl';
 import { Fireworks, type ShellOptions } from './engine/fireworks';
 import { FixedStepper } from './engine/physics';
-import { COLOR_IDS, EFFECT_IDS, SIZE_IDS } from './engine/shells';
+import { AIR_EFFECTS, COLOR_IDS, SIZE_IDS, kindOf, shapeOf } from './engine/shells';
 import { Scene, loadScene, saveScene } from './engine/render/scene';
 import { SkyRenderer } from './engine/render/sky';
 import { clampTarget, makeViewport, worldWidth, type Viewport } from './engine/world';
@@ -51,16 +51,26 @@ const renderer = new SkyRenderer(canvas);
 function fire(x: number, y: number, opts?: ShellOptions): void {
   if (paused) return;
   startAudio();
-  const t = clampTarget(viewport, x, y);
-  fireworks.launch(t.x, t.y, opts ?? { ...playbar.choice }, worldWidth(viewport) / 2);
+  const t = clampTarget(viewport, x, y), o = opts ?? { ...playbar.choice }, centre = worldWidth(viewport) / 2;
   tip.style.opacity = '0';
+  const kind = kindOf(o.effect), sh = shapeOf(o.effect);
+  if (kind === 'shell') { fireworks.launch(t.x, t.y, o, centre); return; }
+  // Ground effects go off right below the click, up to its height; a fountain sprays its whole length at once.
+  if (kind === 'fountain' || sh.count <= 1) {
+    fireworks.launch(t.x, t.y, o, centre, { from: t.x, duration: (sh.count * sh.intervalMs) / 1000 });
+    return;
+  }
+  for (let k = 0; k < sh.count; k++) {
+    const a = ((k / (sh.count - 1) - 0.5) * sh.fan * Math.PI) / 180;
+    setTimeout(() => { if (!paused) fireworks.launch(t.x + Math.tan(a) * (1 - t.y), t.y, o, centre, { from: t.x }); }, k * sh.intervalMs);
+  }
 }
 const randomSpot = (): [number, number] => {
   const w = worldWidth(viewport);
   return [rnd(w * 0.15, w * 0.85), rnd(0.12, 0.5)];
 };
 const randomOptions = (): ShellOptions => ({
-  effect: EFFECT_IDS[Math.floor(Math.random() * EFFECT_IDS.length)],
+  effect: AIR_EFFECTS[Math.floor(Math.random() * AIR_EFFECTS.length)],
   color: COLOR_IDS[Math.floor(Math.random() * COLOR_IDS.length)],
   size: SIZE_IDS[1 + Math.floor(Math.random() * 3)],
 });
@@ -90,7 +100,7 @@ function fireShot(shot: Shot, lateSec: number): void {
   const W = worldWidth(viewport), ty = shot.target.y;
   const t = clampTarget(viewport, shot.from * W + Math.tan((shot.angle * Math.PI) / 180) * (1 - ty), ty);
   fireworks.launch(t.x, t.y, { effect: shot.cue.effect, color: shot.cue.color, size: shot.cue.size }, W / 2,
-    { from: shot.from * W, late: lateSec, seed: shot.seed });
+    { from: shot.from * W, late: lateSec, seed: shot.seed, duration: shot.cue.intervalMs / 1000 });
 }
 
 /** Plays one block in the sky now, from its own launch spot ("try it"). */
@@ -121,6 +131,7 @@ async function loadSong(show: Show): Promise<Song | null> {
 
 function leavePlay(): void {
   playbar.setAutoShow(false);
+  playbar.setPicker(false);
   setPaused(false);
   settings.close();
   ensureAudio();
@@ -238,6 +249,8 @@ const holding = new HoldToFire(canvas, () => holdMs, (cx, cy) => {
 addEventListener('keydown', e => {
   if (mode === 'edit' || showsDialog.isOpen) return;   // the editor has its own keys
   if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+  // In the open effect picker, Space and Enter choose the focused effect instead of firing.
+  if (playbar.pickerOpen && (e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLButtonElement) return;
   const k = e.key.toLowerCase();
   if (mode === 'show') {
     if (e.key === ' ') { e.preventDefault(); player.toggle(); playback.sync(); }
@@ -267,7 +280,8 @@ resize();
 playbar.drawIcons();
 
 // ---- Main loop: fixed physics steps, one draw per screen frame ----
-const stepper = new FixedStepper(dt => fireworks.step(dt));
+let simTime = 0;   // seconds simulated, for dev checks
+const stepper = new FixedStepper(dt => { fireworks.step(dt); simTime += dt; });
 let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
@@ -283,12 +297,13 @@ function frame(now: number): void {
   }
   requestAnimationFrame(frame);
 
-/** Dev only: draw times of the last 600 frames and the particle count, readable as `window.perf`. */
+/** Dev only: draw times of the last 600 frames, the peak and current particle count and shells in flight, as `window.perf`. */
 function devPerf(ms: number): void {
-  const w = window as unknown as { perf?: { draw: number[]; particles: number } };
-  const p = (w.perf ??= { draw: [], particles: 0 });
+  const w = window as unknown as { perf?: { draw: number[]; particles: number; now: number; shells: number; sim: number } };
+  const p = (w.perf ??= { draw: [], particles: 0, now: 0, shells: 0, sim: 0 });
   p.draw.push(ms); if (p.draw.length > 600) p.draw.shift();
   p.particles = Math.max(p.particles, fireworks.particles.count);
+  p.now = fireworks.particles.count; p.shells = fireworks.shells.length; p.sim = simTime;
 }
 }
 requestAnimationFrame(frame);

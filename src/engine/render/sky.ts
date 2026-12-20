@@ -1,5 +1,5 @@
 import { type Fireworks, lightStrength } from '../fireworks';
-import { FLAG_FLICKER, FLAG_STAR } from '../particles';
+import { FLAG_CHANGE, FLAG_FLICKER, FLAG_STAR, FLAG_STROBE, changedHue } from '../particles';
 import { hasWater, type Scene, type SceneChoice } from './scene';
 import { HUE_STEPS, starLook } from './starColour';
 import type { Viewport } from '../world';
@@ -88,12 +88,21 @@ export class SkyRenderer {
     const stamp = Math.min(1, Math.max(dt, 1 / 240) * 60);
     const head = this.sprite(8, 2), hs = 5;
     s.globalAlpha = stamp;
-    for (const sh of fw.shells) s.drawImage(head, sh.x * u - hs / 2, sh.y * u - hs / 2, hs, hs);
+    for (const sh of fw.shells) {
+      if (sh.kind === 'ball') {   // a Roman candle ball is a burning star in its own colour
+        const b = this.sprite(starLook(sh.hue, 1, false).bucket, 2), bs = 9;
+        s.drawImage(b, sh.x * u - bs / 2, sh.y * u - bs / 2, bs, bs);
+      } else s.drawImage(head, sh.x * u - hs / 2, sh.y * u - hs / 2, hs, hs);
+    }
     const p = fw.particles;
     for (let i = 0; i < p.count; i++) {
       const f = p.flags[i];
       if ((f & FLAG_FLICKER) && Math.random() < 0.35) continue;
-      const look = starLook(p.hue[i], p.life[i] / p.maxLife[i], (f & FLAG_STAR) !== 0);
+      const frac = p.life[i] / p.maxLife[i];
+      // Strobe: each star blinks about 7 times a second, out of step with its neighbours.
+      if ((f & FLAG_STROBE) && frac < 0.85 && ((p.maxLife[i] - p.life[i]) * 7 + i * 0.37) % 1 < 0.55) continue;
+      const hue = (f & FLAG_CHANGE) && frac < 0.5 ? changedHue(p.hue[i]) : p.hue[i];
+      const look = starLook(hue, frac, (f & FLAG_STAR) !== 0);
       if (look.alpha <= 0.01) continue;
       const side = Math.max(p.size[i] * u, 0.8) * 1.6 * SPRITE_SCALE;
       s.globalAlpha = look.alpha * stamp;
@@ -120,7 +129,12 @@ export class SkyRenderer {
       c.save(); c.beginPath(); c.rect(0, 0, W, HZ); c.clip();
       c.globalCompositeOperation = 'lighter';
       const k = time === 'night' ? 0.3 : 0.16;
-      for (const l of fw.lights) this.glow(c, l.x * u, l.y * u, l.r * u * 1.4, 1, l.hue, Math.min(1, lightStrength(l)) * k);
+      for (const l of fw.lights) {
+        const st = lightStrength(l);
+        this.glow(c, l.x * u, l.y * u, l.r * u * 1.4, 1, l.hue, Math.min(1, st) * k);
+        // A salute is brighter than the glow can show: its excess washes over a much wider part of the sky.
+        if (st > 1) this.glow(c, l.x * u, l.y * u, l.r * u * 3.5, 1, l.hue, Math.min(1, (st - 1) * 0.6) * k * 1.6);
+      }
       c.restore();
     }
 

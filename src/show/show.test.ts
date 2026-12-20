@@ -196,7 +196,7 @@ describe('show player', () => {
 
 describe('earliest burst', () => {
   it('keeps the launch at 0:00 or later', () => {
-    const low = { t: 0, target: { y: 0.6 } }, high = { t: 3000, target: { y: 0.2 } };
+    const low = { t: 0, effect: 'peony' as const, target: { y: 0.6 } }, high = { t: 3000, effect: 'peony' as const, target: { y: 0.2 } };
     expect(earliestBang(low)).toBe(Math.ceil(flightTime(0.6) * 1000));
     // A group can only move back until its first rocket launches at 0:00.
     expect(maxBackShift([high])).toBe(-(3000 - earliestBang(high)));
@@ -222,5 +222,17 @@ describe('tilt', () => {
     expect(parseShow(raw).cues[0].angle).toBeGreaterThan(0);
     expect(angleTowards(0.5, 0.3, 0.5, 2)).toBeLessThan(0);
     expect(angleTowards(0.5, 1, 0.9, 2)).toBe(40);   // never steeper than the limit
+  });
+});
+
+describe('effects that bring their own series', () => {
+  it('a new ground block starts as its series, sky blocks as one shot; salutes are white', () => {
+    const at = { positionId: 'p', t: 0, target: { y: 0.3 }, color: 'auto' as const, size: 'M' as const };
+    expect(makeCue({ ...at, effect: 'candle' }).count).toBe(6);
+    expect(makeCue({ ...at, effect: 'fancake' }).fan).toBeGreaterThan(0);
+    expect(makeCue({ ...at, effect: 'peony' }).count).toBe(1);
+    expect(makeCue({ ...at, effect: 'salute' }).color).toBe('white');
+    expect(makeCue({ ...at, effect: 'kamuro' }).color).toBe('gold');
+    expect(earliestBang({ effect: 'fountain', target: { y: 0.3 } })).toBe(0);
   });
 });

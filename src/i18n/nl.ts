@@ -8,7 +8,11 @@ export const nl = {
   effects: {
     peony: 'Pioen', chrys: 'Chrysant', willow: 'Gouden wilg', ring: 'Ring',
     heart: 'Hart', star: 'Ster', crackle: 'Knetter', scream: 'Screamer',
+    dahlia: 'Dahlia', palm: 'Palmboom', kamuro: 'Kamuro', crossette: 'Crossette',
+    strobe: 'Strobe', change: 'Kleurwissel', double: 'Dubbele knal', salute: 'Saluutknal',
+    candle: 'Romeinse kaars', fancake: 'Waaiercake', mine: 'Mijn', fountain: 'Fontein',
   },
+  effectGroups: { air: 'In de lucht', ground: 'Vanaf de grond' },
   colors: {
     auto: 'Automatisch', red: 'Rood', orange: 'Oranje', gold: 'Goud', green: 'Groen',
     cyan: 'Cyaan', blue: 'Blauw', purple: 'Paars', pink: 'Roze', white: 'Wit',
