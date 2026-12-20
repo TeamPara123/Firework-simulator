@@ -2,10 +2,12 @@ import { nl } from '../i18n/nl';
 import { PLACES, TIMES, type SceneChoice } from '../engine/render/scene';
 import type { BusId, MixSettings } from '../audio/mixer';
 import { h, pressOnly } from './dom';
+import { HOLD_MAX, HOLD_MIN } from './hold';
 
 export interface SettingsHooks {
   sceneChanged(c: SceneChoice): void;
   mixChanged(m: MixSettings): void;
+  holdIntervalChanged(ms: number): void;
 }
 
 const MIX_ROWS: [BusId, readonly [string, string]][] = [['fireworks', nl.mix.fireworks], ['crowd', nl.mix.crowd], ['music', nl.mix.music]];
@@ -14,7 +16,7 @@ const MIX_ROWS: [BusId, readonly [string, string]][] = [['fireworks', nl.mix.fir
 export class SettingsPanel {
   readonly el: HTMLElement;
 
-  constructor(scene: SceneChoice, private readonly mix: MixSettings, private readonly hooks: SettingsHooks) {
+  constructor(scene: SceneChoice, private readonly mix: MixSettings, holdMs: number, private readonly hooks: SettingsHooks) {
     const close = h('button', { class: 'btn primary' }, nl.settings.close);
     close.addEventListener('click', () => this.close());
 
@@ -25,6 +27,16 @@ export class SettingsPanel {
       scene.place = PLACES[i]; hooks.sceneChanged(scene);
     });
 
+    const holdValue = h('b', { class: 'mono' }, nl.settings.holdValue(holdMs));
+    const hold = h('input', { type: 'range', min: HOLD_MIN, max: HOLD_MAX, step: 50, value: holdMs, 'aria-label': nl.settings.hold });
+    hold.addEventListener('input', () => {
+      const ms = Number(hold.value);
+      holdValue.textContent = nl.settings.holdValue(ms);
+      hooks.holdIntervalChanged(ms);
+    });
+    const holding = h('section', {}, h('h3', {}, nl.settings.hold),
+      h('div', { class: 'mix-row' }, h('div', {}, h('small', {}, nl.settings.holdHelp)), holdValue, hold));
+
     const sound = h('section', {}, h('h3', {}, nl.settings.sound), ...MIX_ROWS.map(([k, [name, help]]) => this.mixRow(k, name, help)));
 
     this.el = h('section', { class: 'panel', role: 'dialog', 'aria-label': nl.settings.title, hidden: true },
@@ -32,6 +44,7 @@ export class SettingsPanel {
       h('section', {}, h('h3', {}, nl.settings.scene),
         h('div', { class: 'field' }, h('small', {}, nl.settings.time), times),
         h('div', { class: 'field' }, h('small', {}, nl.settings.place), places)),
+      holding,
       sound,
       h('small', {}, nl.settings.hint),
       h('small', {}, nl.settings.shortcuts));

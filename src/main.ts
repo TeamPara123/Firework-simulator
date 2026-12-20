@@ -7,6 +7,7 @@ import { Scene, loadScene, saveScene } from './engine/render/scene';
 import { SkyRenderer } from './engine/render/sky';
 import { clampTarget, makeViewport, worldWidth, type Viewport } from './engine/world';
 import { Mixer, loadMix, saveMix } from './audio/mixer';
+import { HoldToFire, loadHoldInterval, saveHoldInterval } from './ui/hold';
 import { Synth, fireworkSounds } from './audio/synth';
 import { SongLibrary } from './audio/library';
 import type { Song } from './audio/music';
@@ -204,9 +205,11 @@ const playbar = new Playbar({
 });
 const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow() });
 const playback = new PlaybackBar(player, stopShow);
-const settings = new SettingsPanel(sceneChoice, mix, {
+let holdMs = loadHoldInterval();
+const settings = new SettingsPanel(sceneChoice, mix, holdMs, {
   sceneChanged(c) { saveScene(c); scene.build(viewport, c); },
   mixChanged(m) { saveMix(m); mixer?.apply(m); },
+  holdIntervalChanged(ms) { holdMs = ms; saveHoldInterval(ms); },
 });
 const tip = h('div', { class: 'tip' }, nl.tip);
 document.getElementById('app')!.append(
@@ -224,6 +227,12 @@ canvas.addEventListener('pointerdown', e => {
     return;
   }
   fire(x, y);
+  holding.start(e);   // keeps firing while the mouse stays down
+});
+const holding = new HoldToFire(canvas, () => holdMs, (cx, cy) => {
+  if (mode !== 'play' || editor) { holding.stop(); return; }
+  const r = canvas.getBoundingClientRect(), u = viewport.horizon;
+  fire((cx - r.left) / u, (cy - r.top) / u);
 });
 
 addEventListener('keydown', e => {
