@@ -4,6 +4,7 @@ import {
   AIR_EFFECTS, COLOR_HUES, COLOR_IDS, GROUND_EFFECTS, SIZE_IDS, type ColorId, type EffectId, type SizeId,
 } from '../engine/shells';
 import type { ShellOptions } from '../engine/fireworks';
+import { fullscreenButton } from './fullscreen';
 import { h, pressOnly } from './dom';
 
 export interface PlaybarActions {
@@ -105,6 +106,7 @@ export class Playbar {
     // "Show maken" lives in the shows list (and on E), so the bar stays one row on a laptop.
     const shows = h('button', { class: 'btn' }, nl.shows.button);
     shows.addEventListener('click', () => actions.openShows());
+    const full = fullscreenButton('btn icon');
     const fold = h('button', { class: 'bar-fold', 'aria-label': nl.actions.hideBar, title: `${nl.actions.hideBar} (${nl.keys.bar})` }, '⌄');
     fold.addEventListener('click', () => this.setHidden(true));
     this.handle = h('button', { class: 'bar-handle', 'aria-label': nl.actions.showBar, title: `${nl.actions.showBar} (${nl.keys.bar})`, hidden: true },
@@ -114,7 +116,7 @@ export class Playbar {
     this.el = h('div', { class: 'bar' },
       effects, h('span', { class: 'sep' }), colors, h('span', { class: 'sep' }), sizes, h('span', { class: 'sep' }),
       h('div', { class: 'group' }, salvo, finale, this.autoButton), h('span', { class: 'sep' }),
-      h('div', { class: 'group' }, shows, this.pauseButton, this.settingsButton), fold);   // the fold tab sits on the bar's edge, not in the row
+      h('div', { class: 'group' }, shows, this.pauseButton, this.settingsButton, full), fold);   // the fold tab sits on the bar's edge, not in the row
     document.body.append(this.picker);
     this.sync();
     let stored = false;
@@ -167,7 +169,8 @@ export class Playbar {
   get isHidden(): boolean { return this.hiddenOn; }
   toggleHidden(): void { this.setHidden(!this.hiddenOn); }
   /** Folds the bar away (only a small handle stays) for an unobstructed sky, or brings it back. */
-  setHidden(on: boolean, remember = true): void {
+  /** remember: false at start-up (nothing else exists yet); persist: false for a fold that only lasts while full screen. */
+  setHidden(on: boolean, remember = true, persist = remember): void {
     this.hiddenOn = on;
     this.el.classList.toggle('hidden-bar', on);
     this.el.inert = on;   // no tabbing into a bar you can't see
@@ -175,7 +178,7 @@ export class Playbar {
     if (on) this.setPicker(false);
     document.body.classList.toggle('bar-folded', on);
     if (!remember) return;   // restoring at start-up: nothing else exists yet
-    try { localStorage.setItem(HIDDEN_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+    if (persist) try { localStorage.setItem(HIDDEN_KEY, on ? '1' : '0'); } catch { /* private mode */ }
     this.actions.hiddenChanged?.(on);
     if (!on) requestAnimationFrame(() => this.drawIcons());
   }

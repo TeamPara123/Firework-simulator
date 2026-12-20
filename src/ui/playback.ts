@@ -2,6 +2,7 @@ import { nl } from '../i18n/nl';
 import type { ShowPlayer } from '../show/player';
 import { formatTime } from './time';
 import { h } from './dom';
+import { fullscreenButton } from './fullscreen';
 
 /** The small bar at the top while a show plays full screen: name, time, pause and stop. */
 export class PlaybackBar {
@@ -16,7 +17,7 @@ export class PlaybackBar {
     this.pause.addEventListener('click', () => { player.toggle(); this.sync(); });
     const stop = h('button', { class: 'btn' }, nl.playback.stop);
     stop.addEventListener('click', onStop);
-    this.el = h('div', { class: 'topbar', hidden: true }, h('span', { class: 'dot' }), this.name, this.time, this.pause, stop);
+    this.el = h('div', { class: 'topbar', hidden: true }, h('span', { class: 'dot' }), this.name, this.time, this.pause, stop, fullscreenButton('btn icon'));
   }
 
   show(name: string): void {

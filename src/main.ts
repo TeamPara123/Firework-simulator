@@ -6,6 +6,7 @@ import { AIR_EFFECTS, COLOR_IDS, SIZE_IDS, kindOf, shapeOf } from './engine/shel
 import { Scene, loadScene, saveScene } from './engine/render/scene';
 import { SkyRenderer } from './engine/render/sky';
 import { calm, loadCalm, saveCalm } from './engine/render/calm';
+import { onFullscreenChange, toggleFullscreen } from './ui/fullscreen';
 import { clampTarget, makeViewport, worldWidth, type Viewport } from './engine/world';
 import { Mixer, loadMix, saveMix } from './audio/mixer';
 import { HoldToFire, loadHoldInterval, saveHoldInterval } from './ui/hold';
@@ -255,6 +256,7 @@ addEventListener('keydown', e => {
   // In the open effect picker, Space and Enter choose the focused effect instead of firing.
   if (playbar.pickerOpen && (e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLButtonElement) return;
   const k = e.key.toLowerCase();
+  if (k === 'v') { toggleFullscreen(); return; }
   if (mode === 'show') {
     if (e.key === ' ') { e.preventDefault(); player.toggle(); playback.sync(); }
     else if (e.key === 'Escape') stopShow();
@@ -279,6 +281,13 @@ function resize(): void {
   scene.build(viewport, sceneChoice);
 }
 addEventListener('resize', resize);
+
+// Full screen folds the bar away for a clear sky, and brings it back on the way out if it folded it.
+let foldedForFullscreen = false;
+onFullscreenChange(on => {
+  if (on && !playbar.isHidden) { playbar.setHidden(true, true, false); foldedForFullscreen = true; }
+  else if (!on && foldedForFullscreen) { foldedForFullscreen = false; if (playbar.isHidden) playbar.setHidden(false, true, false); }
+});
 resize();
 playbar.drawIcons();
 

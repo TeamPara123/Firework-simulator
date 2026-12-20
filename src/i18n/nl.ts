@@ -24,9 +24,10 @@ export const nl = {
     salvo: 'Salvo', finale: 'Finale', auto: 'Auto-show',
     pause: 'Pauze', resume: 'Verder', settings: 'Instellingen',
     hideBar: 'Werkbalk verbergen', showBar: 'Werkbalk tonen', bar: 'Werkbalk',
+    fullscreen: 'Volledig scherm', exitFullscreen: 'Volledig scherm verlaten',
   },
   keys: {
-    salvo: 'X', finale: 'F', pause: 'P', settings: 'S', bar: 'H',
+    salvo: 'X', finale: 'F', pause: 'P', settings: 'S', bar: 'H', fullscreen: 'V',
   },
 
   settings: {
@@ -45,7 +46,7 @@ export const nl = {
     holdHelp: 'Blijft afvuren waar de muis is; tijd tussen twee schoten',
     holdValue: (ms: number) => `${ms} ms`,
     hint: 'Je keuzes blijven op dit apparaat bewaard.',
-    shortcuts: 'Sneltoetsen: spatie = afvuren · X = salvo · F = finale · P = pauze · ←/→ = soort · H = balk verbergen · E = show maken · S = instellingen',
+    shortcuts: 'Sneltoetsen: spatie = afvuren · X = salvo · F = finale · P = pauze · ←/→ = soort · H = balk verbergen · V = volledig scherm · E = show maken · S = instellingen',
   },
   times: { night: 'Nacht', dusk: 'Schemering', day: 'Dag' },
   places: { lake: 'Meer', forest: 'Bos', sea: 'Open zee', coast: 'Kust', city: 'Stad' },
