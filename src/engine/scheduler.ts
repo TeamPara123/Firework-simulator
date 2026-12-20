@@ -16,8 +16,8 @@ export interface Shot {
   launch: number;
   /** Launch x and burst point as fractions (x of the screen width, y of the sky). */
   from: number;
-  target: { x: number; y: number };
-  /** Sideways angle of this shot within the cake's fan, degrees. */
+  target: { y: number };
+  /** Tilt of this shot, degrees from straight up: the cue's angle plus its place in the fan. */
   angle: number;
   seed: number;
 }
@@ -27,7 +27,7 @@ export function cueShots(cue: Cue, from: number): Shot[] {
   const flight = flightTime(cue.target.y) * 1000, shots: Shot[] = [];
   for (let k = 0; k < cue.count; k++) {
     const bang = cue.t + k * cue.intervalMs;
-    const angle = cue.count > 1 ? (k / (cue.count - 1) - 0.5) * cue.fan : 0;
+    const angle = cue.angle + (cue.count > 1 ? (k / (cue.count - 1) - 0.5) * cue.fan : 0);
     shots.push({ cue, k, bang, launch: bang - flight, from, target: cue.target, angle, seed: cue.seed + k * 7919 });
   }
   return shots;

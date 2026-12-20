@@ -1,6 +1,6 @@
 import { nl } from '../i18n/nl';
 import { flightTime } from '../engine/shells';
-import { makeCue, maxBackShift, nearestPosition, newId, type Cue, type Show } from '../show/model';
+import { angleTowards, makeCue, maxBackShift, nearestPosition, newId, type Cue, type Show } from '../show/model';
 import type { ShowPlayer } from '../show/player';
 import type { StoredSong } from '../show/store';
 import { h, toast } from '../ui/dom';
@@ -118,10 +118,10 @@ export class Editor {
    * A click in the sky. While recording it becomes a block: it bursts where you clicked, launched from the
    * nearest spot, at the moment it would burst if launched now. Otherwise it just fires the brush there.
    */
-  skyClick(x: number, y: number): void {
+  skyClick(x: number, y: number, skyWidth: number): void {
     const s = this.state, p = this.hooks.player, b = s.brush;
-    const pos = nearestPosition(s.show.positions, x);
-    const cue = makeCue({ positionId: pos.id, t: p.position + flightTime(y) * 1000, target: { x, y }, effect: b.effect, color: b.color, size: b.size });
+    const pos = nearestPosition(s.show.positions, x), angle = angleTowards(pos.x, x, y, skyWidth);
+    const cue = makeCue({ positionId: pos.id, t: p.position + flightTime(y) * 1000, target: { y }, angle, effect: b.effect, color: b.color, size: b.size });
     cue.count = b.count; cue.intervalMs = b.intervalMs; cue.fan = b.fan;
     if (this.recordKey) s.change(show => { show.cues.push(cue); }, this.recordKey, true);   // the player launches it
     else this.hooks.preview(cue);

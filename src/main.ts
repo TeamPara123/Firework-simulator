@@ -87,7 +87,7 @@ function setPaused(on: boolean): void {
 /** Launches one programmed shot; positions in a show are fractions of the screen, so it looks the same anywhere. */
 function fireShot(shot: Shot, lateSec: number): void {
   const W = worldWidth(viewport), ty = shot.target.y;
-  const t = clampTarget(viewport, shot.target.x * W + Math.tan((shot.angle * Math.PI) / 180) * (1 - ty), ty);
+  const t = clampTarget(viewport, shot.from * W + Math.tan((shot.angle * Math.PI) / 180) * (1 - ty), ty);
   fireworks.launch(t.x, t.y, { effect: shot.cue.effect, color: shot.cue.color, size: shot.cue.size }, W / 2,
     { from: shot.from * W, late: lateSec, seed: shot.seed });
 }
@@ -95,7 +95,7 @@ function fireShot(shot: Shot, lateSec: number): void {
 /** Plays one block in the sky now, from its own launch spot ("try it"). */
 function previewCue(cue: Cue): void {
   ensureAudio();
-  const show = editor?.state.show, from = show?.positions.find(p => p.id === cue.positionId)?.x ?? cue.target.x;
+  const show = editor?.state.show, from = show?.positions.find(p => p.id === cue.positionId)?.x ?? 0.5;
   for (const shot of cueShots(cue, from)) setTimeout(() => fireShot(shot, 0), shot.k * cue.intervalMs);
 }
 
@@ -219,7 +219,7 @@ canvas.addEventListener('pointerdown', e => {
   if (editor) {
     ensureAudio();
     const t = clampTarget(viewport, x, y);
-    editor.skyClick(t.x / worldWidth(viewport), t.y);
+    editor.skyClick(t.x / worldWidth(viewport), t.y, worldWidth(viewport));
     return;
   }
   fire(x, y);

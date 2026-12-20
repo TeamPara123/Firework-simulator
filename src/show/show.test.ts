@@ -5,7 +5,7 @@ import { flightTime } from '../engine/shells';
 import { TapTempo, estimateBpm, snapToBeat } from './bpm';
 import { History } from './history';
 import { ShowPlayer } from './player';
-import { ShowFormatError, earliestBang, makeCue, maxBackShift, nearestPosition, newShow, parseShow, resolveColor, serializeShow, showEnd, type Show } from './model';
+import { ShowFormatError, angleTowards, earliestBang, makeCue, maxBackShift, nearestPosition, newShow, parseShow, resolveColor, serializeShow, showEnd, type Show } from './model';
 
 const NAMES = ['A', 'B', 'C', 'D', 'E'];
 
@@ -17,7 +17,7 @@ function showWith(...cues: Parameters<typeof makeCue>[0][]): Show {
 
 describe('show model', () => {
   it('survives a round trip through JSON', () => {
-    const s = showWith({ positionId: 'p2', t: 1234, target: { x: 0.3, y: 0.4 }, effect: 'willow', color: 'auto', size: 'L' });
+    const s = showWith({ positionId: 'p2', t: 1234, target: { y: 0.4 }, effect: 'willow', color: 'auto', size: 'L' });
     s.music = { songId: 'x', songName: 'Liedje', offsetMs: 0 }; s.bpm = 120;
     expect(parseShow(JSON.parse(serializeShow(s)))).toEqual(s);
   });
@@ -25,7 +25,7 @@ describe('show model', () => {
   it('refuses files that are not a show', () => {
     expect(() => parseShow({ version: 1 })).toThrow(ShowFormatError);
     expect(() => parseShow(null)).toThrow(ShowFormatError);
-    const bad = JSON.parse(serializeShow(showWith({ positionId: 'p1', t: 0, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' })));
+    const bad = JSON.parse(serializeShow(showWith({ positionId: 'p1', t: 0, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' })));
     bad.cues[0].effect = 'rocket-launcher';
     expect(() => parseShow(bad)).toThrow(ShowFormatError);
     bad.cues[0].effect = 'peony'; bad.cues[0].positionId = 'nowhere';
@@ -33,7 +33,7 @@ describe('show model', () => {
   });
 
   it('clamps values from a file into range', () => {
-    const raw = JSON.parse(serializeShow(showWith({ positionId: 'p1', t: 0, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' })));
+    const raw = JSON.parse(serializeShow(showWith({ positionId: 'p1', t: 0, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' })));
     raw.cues[0].count = 9999; raw.cues[0].target.y = 7;
     const s = parseShow(raw);
     expect(s.cues[0].count).toBe(50);
@@ -47,7 +47,7 @@ describe('show model', () => {
   });
 
   it('knows its end and the nearest launch spot', () => {
-    const s = showWith({ positionId: 'p1', t: 1000, target: { x: 0.1, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const s = showWith({ positionId: 'p1', t: 1000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
     s.cues[0].count = 5; s.cues[0].intervalMs = 100;
     expect(showEnd(s)).toBe(1400);
     expect(nearestPosition(s.positions, 0.62).id).toBe('p4');
@@ -56,14 +56,14 @@ describe('show model', () => {
 
 describe('scheduler', () => {
   it('launches a shell its flight time before the cue, so it bursts on the cue', () => {
-    const s = showWith({ positionId: 'p3', t: 5000, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const s = showWith({ positionId: 'p3', t: 5000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
     const [shot] = expandShots(s);
     expect(shot.launch).toBeCloseTo(5000 - flightTime(0.3) * 1000);
     expect(shot.from).toBe(0.5);
   });
 
   it('fires each shot once, with how late it is', () => {
-    const s = showWith({ positionId: 'p1', t: 2000, target: { x: 0.1, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const s = showWith({ positionId: 'p1', t: 2000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
     const sch = new Scheduler(); sch.load(s);
     const launch = expandShots(s)[0].launch;
     expect(sch.advance(launch - 10)).toHaveLength(0);
@@ -74,7 +74,7 @@ describe('scheduler', () => {
   });
 
   it('expands a cake into shots spread over its fan', () => {
-    const s = showWith({ positionId: 'p1', t: 1000, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const s = showWith({ positionId: 'p1', t: 1000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
     Object.assign(s.cues[0], { count: 3, intervalMs: 200, fan: 40 });
     const shots = expandShots(s);
     expect(shots.map(x => x.bang)).toEqual([1000, 1200, 1400]);
@@ -83,7 +83,7 @@ describe('scheduler', () => {
   });
 
   it('after a jump, puts the shells that are in the air back mid-flight', () => {
-    const s = showWith({ positionId: 'p1', t: 3000, target: { x: 0.5, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    const s = showWith({ positionId: 'p1', t: 3000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
     const sch = new Scheduler(); sch.load(s);
     const shot = expandShots(s)[0];
     const mid = (shot.launch + shot.bang) / 2;
@@ -158,8 +158,8 @@ describe('show player', () => {
       fire: (shot, late) => fired.push({ bang: shot.bang, late }),
     });
     const s = showWith(
-      { positionId: 'p1', t: 3000, target: { x: 0.1, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' },
-      { positionId: 'p2', t: 6000, target: { x: 0.3, y: 0.3 }, effect: 'peony', color: 'red', size: 'M' },
+      { positionId: 'p1', t: 3000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' },
+      { positionId: 'p2', t: 6000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' },
     );
     player.load(s, null);
     return { player, fired, tick: (sec: number) => { now += sec; player.tick(); } };
@@ -201,5 +201,26 @@ describe('earliest burst', () => {
     // A group can only move back until its first rocket launches at 0:00.
     expect(maxBackShift([high])).toBe(-(3000 - earliestBang(high)));
     expect(maxBackShift([low, high])).toBeGreaterThan(0);
+  });
+});
+
+describe('tilt', () => {
+  it('goes straight up by default and fans out around the tilt', () => {
+    const s = showWith({ positionId: 'p3', t: 3000, target: { y: 0.3 }, effect: 'peony', color: 'red', size: 'M' });
+    expect(s.cues[0].angle).toBe(0);
+    expect(expandShots(s)[0].angle).toBe(0);
+    Object.assign(s.cues[0], { angle: 20, count: 3, fan: 30 });
+    expect(expandShots(s).map(x => x.angle)).toEqual([5, 20, 35]);
+  });
+
+  it('turns an older file that stored the burst spot into a tilt', () => {
+    const raw = JSON.parse(serializeShow(showWith({ positionId: 'p3', t: 3000, target: { y: 0.5 }, effect: 'peony', color: 'red', size: 'M' })));
+    delete raw.cues[0].angle;
+    raw.cues[0].target.x = 0.5;   // straight above the middle spot
+    expect(parseShow(raw).cues[0].angle).toBe(0);
+    raw.cues[0].target.x = 0.7;   // to the right of it
+    expect(parseShow(raw).cues[0].angle).toBeGreaterThan(0);
+    expect(angleTowards(0.5, 0.3, 0.5, 2)).toBeLessThan(0);
+    expect(angleTowards(0.5, 1, 0.9, 2)).toBe(40);   // never steeper than the limit
   });
 });

@@ -221,7 +221,7 @@ export class Timeline {
   /** Adds a block with the brush's effect on a track; it bursts right above its launch spot. */
   addCue(b: Partial<Brush>, track: number, t: number): Cue {
     const s = this.state, p = this.tracks[track], brush = { ...s.brush, ...b };
-    const cue = makeCue({ positionId: p.id, t, target: { x: p.x, y: 0.22 + Math.random() * 0.2 }, effect: brush.effect, color: brush.color, size: brush.size });
+    const cue = makeCue({ positionId: p.id, t, target: { y: 0.22 + Math.random() * 0.2 }, effect: brush.effect, color: brush.color, size: brush.size });
     cue.count = brush.count; cue.intervalMs = brush.intervalMs; cue.fan = brush.fan;
     cue.t = Math.max(cue.t, earliestBang(cue));
     s.change(show => { show.cues.push(cue); });

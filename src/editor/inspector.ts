@@ -1,7 +1,7 @@
 import { nl } from '../i18n/nl';
 import { COLOR_HUES, COLOR_IDS, EFFECT_IDS, SIZE_IDS } from '../engine/shells';
 import { TapTempo } from '../show/bpm';
-import { earliestBang, maxBackShift, type Cue } from '../show/model';
+import { MAX_ANGLE, earliestBang, maxBackShift, type Cue } from '../show/model';
 import type { StoredSong } from '../show/store';
 import { h } from '../ui/dom';
 import type { EditorState } from './state';
@@ -92,7 +92,7 @@ export class Inspector {
       c.t = n > 1 ? Math.round(c.t + d * 1000) : Math.max(earliestBang(c), Math.round(v * 1000));
     }, 'time', d => Math.max(d, Math.min(0, maxBackShift(this.state.selectedCues)) / 1000));   // a group moves together, never before 0:00
     const height = this.slider(nl.editor.height, 0.05, 0.85, 0.01, c => 1 - c.target.y - 0.1, (c, v) => { c.target.y = Math.min(0.85, Math.max(0.05, 0.9 - v)); c.t = Math.max(c.t, earliestBang(c)); }, 'y');
-    const across = this.slider(nl.editor.across, 0, 1, 0.01, c => c.target.x, (c, v) => { c.target.x = v; }, 'x');
+    const angle = this.angleField();
     const count = this.number(nl.editor.count, 1, 50, 1, c => c.count, (c, v) => { c.count = Math.round(v); }, 'count');
     const interval = this.number(nl.editor.interval, 30, 2000, 10, c => c.intervalMs, (c, v) => { c.intervalMs = Math.round(v); }, 'interval');
     const fan = this.slider(nl.editor.fan, 0, 90, 1, c => c.fan, (c, v) => { c.fan = v; }, 'fan');
@@ -105,7 +105,7 @@ export class Inspector {
     this.body.append(
       effects, colors, sizes,
       h('label', { class: 'field' }, h('span', {}, nl.editor.track), track),
-      time, height, across, count, interval, fan,
+      time, height, angle, count, interval, fan,
       h('div', { class: 'chips' }, tryIt, del),
     );
   }
@@ -132,6 +132,49 @@ export class Inspector {
       if (f && document.activeElement !== input) input.value = String(+get(f).toFixed(step < 1 ? 2 : 0));
     });
     return h('label', { class: 'field' }, h('span', {}, label), input);
+  }
+
+  /**
+   * The tilt: a slider (double-click: straight up again) and a small picture of the flight from the launch
+   * spot, with the fan around it when the block is a fan.
+   */
+  private angleField(): HTMLElement {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '-50 -46 100 50'); svg.setAttribute('class', 'angle-dial'); svg.setAttribute('aria-hidden', 'true');
+    const make = (tag: string, attrs: Record<string, string>) => {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      svg.append(el); return el;
+    };
+    make('line', { x1: '-46', y1: '0', x2: '46', y2: '0', class: 'ground' });
+    make('line', { x1: '0', y1: '0', x2: '0', y2: '-40', class: 'up' });
+    const fanArea = make('path', { class: 'fan' }), dir = make('line', { x1: '0', y1: '0', class: 'dir' });
+    const burst = make('circle', { r: '3.5', class: 'burst' });
+    make('circle', { cx: '0', cy: '0', r: '2.5', class: 'spot' });
+    const point = (deg: number, r: number) => [Math.sin((deg * Math.PI) / 180) * r, -Math.cos((deg * Math.PI) / 180) * r];
+
+    const value = h('span', { class: 'text-muted' });
+    const input = h('input', { type: 'range', min: -MAX_ANGLE, max: MAX_ANGLE, step: 1 });
+    input.addEventListener('input', () => this.edit('angle', c => { c.angle = Number(input.value); }));
+    input.addEventListener('change', () => this.tryAll());
+    input.addEventListener('dblclick', () => { this.edit('angle', c => { c.angle = 0; }); this.tryAll(); });
+    this.refreshers.push(() => {
+      const f = this.first();
+      if (!f) return;
+      if (document.activeElement !== input) input.value = String(f.angle);
+      const [x, y] = point(f.angle, 38);
+      dir.setAttribute('x2', String(x)); dir.setAttribute('y2', String(y));
+      burst.setAttribute('cx', String(x)); burst.setAttribute('cy', String(y));
+      const spread = f.count > 1 ? f.fan / 2 : 0;
+      if (spread > 0) {
+        const [ax, ay] = point(f.angle - spread, 38), [bx, by] = point(f.angle + spread, 38);
+        fanArea.setAttribute('d', `M0 0 L${ax} ${ay} A38 38 0 0 1 ${bx} ${by} Z`);
+      } else fanArea.setAttribute('d', '');
+      value.textContent = nl.editor.angleValue(f.angle);
+    });
+    return h('label', { class: 'field' },
+      h('span', { class: 'field-head' }, h('span', {}, nl.editor.angle), value), svg, input);
   }
 
   private slider(label: string, min: number, max: number, step: number, get: (c: Cue) => number,

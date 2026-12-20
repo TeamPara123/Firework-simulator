@@ -42,8 +42,10 @@ export interface Cue {
   positionId: string;
   /** Moment of the burst (ms), so it can land exactly on the music. The launch is earlier by the flight time. */
   t: number;
-  /** Where it bursts: x as a fraction of the screen width, y as a fraction of the sky (0 = top, 1 = horizon). */
-  target: { x: number; y: number };
+  /** How high it bursts: a fraction of the sky (0 = top, 1 = horizon). */
+  target: { y: number };
+  /** Direction of the flight, degrees from straight up (negative = to the left). A fan spreads around it. */
+  angle: number;
   effect: EffectId;
   /** Always a fixed colour: "auto" is resolved when the cue is made, so the block shows the real colour. */
   color: Exclude<ColorId, 'auto'>;
@@ -57,6 +59,16 @@ export interface Cue {
 }
 
 export const DEFAULT_INTERVAL = 150;
+/** Steepest tilt a block can have, either way. */
+export const MAX_ANGLE = 40;
+/** Sky width (in sky heights) used to turn v1-style burst spots into angles: about a laptop screen. */
+const REFERENCE_SKY_WIDTH = 2.2;
+
+/** The tilt (degrees) that takes a rocket from `fromX` to `toX` (fractions of the width) at height `y`. */
+export function angleTowards(fromX: number, toX: number, y: number, skyWidth: number): number {
+  const deg = (Math.atan2((toX - fromX) * skyWidth, Math.max(0.05, 1 - y)) * 180) / Math.PI;
+  return Math.round(Math.min(MAX_ANGLE, Math.max(-MAX_ANGLE, deg)));
+}
 export const MAX_COUNT = 50;
 
 export const newId = (): string => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -81,11 +93,11 @@ export function resolveColor(effect: EffectId, color: ColorId, seed: number): Ex
 }
 
 export function makeCue(p: {
-  positionId: string; t: number; target: { x: number; y: number }; effect: EffectId; color: ColorId; size: SizeId;
+  positionId: string; t: number; target: { y: number }; angle?: number; effect: EffectId; color: ColorId; size: SizeId;
 }): Cue {
   const seed = newSeed();
   return {
-    id: newId(), positionId: p.positionId, t: Math.max(0, Math.round(p.t)), target: { ...p.target },
+    id: newId(), positionId: p.positionId, t: Math.max(0, Math.round(p.t)), target: { y: p.target.y }, angle: p.angle ?? 0,
     effect: p.effect, color: resolveColor(p.effect, p.color, seed), size: p.size, seed,
     count: 1, intervalMs: DEFAULT_INTERVAL, fan: 0,
   };
@@ -126,14 +138,18 @@ export function parseShow(data: unknown): Show {
     const q = p as Record<string, unknown>;
     return { id: str(q.id, 40), name: str(q.name, 40), x: num(q.x, 0, 1) };
   });
-  const ids = new Set(positions.map(p => p.id));
+  const ids = new Set(positions.map(p => p.id)), xOf = new Map(positions.map(p => [p.id, p.x]));
   const cues: Cue[] = o.cues.map(c => {
     const q = c as Record<string, unknown>, target = (q.target ?? {}) as Record<string, unknown>;
     const positionId = str(q.positionId, 40);
     if (!ids.has(positionId)) throw new ShowFormatError('cue on an unknown track');
+    const y = num(target.y, 0, 1);
+    // Older files stored where it burst (target.x) instead of a tilt: turn that into an angle.
+    const angle = q.angle !== undefined ? Math.round(num(q.angle, -MAX_ANGLE, MAX_ANGLE, 0))
+      : target.x !== undefined ? angleTowards(xOf.get(positionId)!, num(target.x, 0, 1), y, REFERENCE_SKY_WIDTH) : 0;
     return {
       id: str(q.id, 40), positionId, t: Math.round(num(q.t, 0, 24 * 3600e3)),
-      target: { x: num(target.x, 0, 1), y: num(target.y, 0, 1) },
+      target: { y }, angle,
       effect: oneOf(q.effect, EFFECT_IDS), color: oneOf(q.color, FIXED_COLORS), size: oneOf(q.size, SIZE_IDS),
       seed: Math.floor(num(q.seed, 0, 2 ** 31)),
       count: Math.round(num(q.count, 1, MAX_COUNT, 1)), intervalMs: Math.round(num(q.intervalMs, 30, 5000, DEFAULT_INTERVAL)),

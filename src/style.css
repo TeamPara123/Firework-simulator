@@ -208,3 +208,13 @@ body.recording #sky { cursor: cell; box-shadow: inset 0 0 0 3px var(--danger); }
 @media (prefers-reduced-motion: reduce) {
   .switch::after, .bar, .tip { transition: none; }
 }
+
+/* Tilt of a block: a little picture of the flight from its launch spot. */
+.field-head { display: flex; justify-content: space-between; gap: 8px; }
+.angle-dial { display: block; width: 100%; height: 56px; margin: 2px 0 4px; }
+.angle-dial .ground { stroke: rgba(255,255,255,.18); stroke-width: 1; }
+.angle-dial .up { stroke: rgba(255,255,255,.18); stroke-width: 1; stroke-dasharray: 2 3; }
+.angle-dial .fan { fill: rgba(246,196,83,.16); stroke: none; }
+.angle-dial .dir { stroke: var(--accent, #f6c453); stroke-width: 2; stroke-linecap: round; }
+.angle-dial .burst { fill: var(--accent, #f6c453); }
+.angle-dial .spot { fill: #fff; }
