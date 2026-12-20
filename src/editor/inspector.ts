@@ -116,12 +116,17 @@ export class Inspector {
   private number(label: string, min: number, max: number, step: number, get: (c: Cue) => number,
     set: (c: Cue, v: number, delta: number) => void, key: string, limitDelta = (d: number) => d): HTMLElement {
     const input = h('input', { class: 'input', type: 'number', min, max, step });
-    input.addEventListener('change', () => {
-      const v = Math.min(max, Math.max(min, Number(input.value))), f = this.first();
-      if (!f || Number.isNaN(v)) return;
+    // Applied while typing, not only on Enter or blur: a click elsewhere (the timeline) can rebuild this
+    // panel before a 'change' would fire, and the typed value would be lost.
+    const apply = () => {
+      const f = this.first();
+      if (!f || input.value.trim() === '' || Number.isNaN(Number(input.value))) return;
+      const v = Math.min(max, Math.max(min, Number(input.value)));
       const delta = limitDelta(v - get(f));   // worked out once, before any block changes
-      this.edit(key, c => set(c, v, delta));
-    });
+      if (delta !== 0 || v !== get(f)) this.edit(key, c => set(c, v, delta));
+    };
+    input.addEventListener('input', apply);
+    input.addEventListener('change', apply);
     this.refreshers.push(() => {
       const f = this.first();
       if (f && document.activeElement !== input) input.value = String(+get(f).toFixed(step < 1 ? 2 : 0));

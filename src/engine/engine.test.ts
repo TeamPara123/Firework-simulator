@@ -83,3 +83,18 @@ describe('world units', () => {
     expect(makeViewport(100, 100, 3).dpr).toBe(2);
   });
 });
+
+describe('resizing the window', () => {
+  it('keeps shells and stars at the same share of the screen width', () => {
+    const fw = new Fireworks(silent(), seeded(3));
+    fw.launch(1, 0.4, { effect: 'peony', color: 'red', size: 'M' }, 1);
+    for (let i = 0; i < Math.ceil(flightTime(0.4) / STEP) + 5; i++) fw.step();   // burst: stars in the sky
+    fw.launch(1.6, 0.3, { effect: 'peony', color: 'red', size: 'M' }, 1);   // 2 units wide: target at 80%
+    const shell = fw.shells[0];
+    const starXs = Array.from(fw.particles.x.subarray(0, fw.particles.count));
+    fw.scaleX(3 / 2);   // the sky is now 3 units wide
+    expect(shell.tx / 3).toBeCloseTo(0.8);
+    expect(fw.particles.x[0]).toBeCloseTo(starXs[0] * 1.5);
+    expect(fw.shells[0].y).toBe(shell.y);   // heights are in sky heights and stay
+  });
+});

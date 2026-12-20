@@ -76,6 +76,16 @@ export class Fireworks {
   /** Removes everything from the sky (after a jump in a show). */
   clear(): void { this.shells.length = 0; this.particles.clear(); this.flash = 0; }
 
+  /**
+   * Keeps everything at the same place on screen when the sky changes width in world units (the window was
+   * resized): y is measured in sky heights and stays, x is stretched by `k` (new width / old width).
+   */
+  scaleX(k: number): void {
+    if (!Number.isFinite(k) || Math.abs(k - 1) < 1e-6) return;
+    for (const s of this.shells) { s.sx *= k; s.tx *= k; s.x *= k; }
+    this.particles.scaleX(k);
+  }
+
   /** One fixed simulation step. */
   step(dt: number = STEP): void {
     for (let i = this.shells.length - 1; i >= 0; i--) {

@@ -104,7 +104,7 @@ const player = new ShowPlayer({
   clock: { now: () => ensureAudio().ctx.currentTime },
   playMusic: (buffer, when, offset) => ensureAudio().playBuffer(buffer, when, offset),
   fire: fireShot,
-  jumped: () => { fireworks.clear(); renderer.clear(); },
+  jumped: () => clearSky(),
   ended: () => playback.sync(),
 });
 
@@ -168,6 +168,7 @@ async function editShow(show: Show): Promise<void> {
   document.body.classList.add('editing');
   document.getElementById('app')!.append(ed.el);
   resize();
+  clearSky();
   player.load(show, null);
   ed.state.subscribe(() => { if (editor === ed && player.show !== ed.state.show) player.load(ed.state.show, player.song); });
   ed.opened();
@@ -189,7 +190,10 @@ async function closeEditor(): Promise<void> {
   document.body.classList.remove('editing');
   mode = 'play';
   resize();
+  clearSky();   // the sky changed size: what is in the air would jump (the engine measures in sky heights)
 }
+
+function clearSky(): void { fireworks.clear(); renderer.clear(); }
 
 // ---- UI ----
 const playbar = new Playbar({
@@ -242,8 +246,9 @@ addEventListener('keydown', e => {
 
 // ---- Size ----
 function resize(): void {
-  const r = canvas.getBoundingClientRect();
+  const r = canvas.getBoundingClientRect(), before = viewport;
   viewport = makeViewport(r.width || innerWidth, r.height || innerHeight, devicePixelRatio);
+  if (before) fireworks.scaleX(worldWidth(viewport) / worldWidth(before));   // stay put on screen
   renderer.resize(viewport);
   scene.build(viewport, sceneChoice);
 }

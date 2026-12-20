@@ -67,4 +67,9 @@ export class ParticlePool {
   }
 
   clear(): void { this.count = 0; }
+
+  /** Stretches positions and speeds sideways (the sky got wider or narrower in world units). */
+  scaleX(k: number): void {
+    for (let i = 0; i < this.count; i++) { this.x[i] *= k; this.vx[i] *= k; }
+  }
 }
