@@ -1,8 +1,13 @@
+import type { Place } from '../engine/render/scene';
+import { ROOMS, fillImpulse } from './space';
+
 /**
- * The audio graph: one AudioContext, a bus per kind of sound, a shared reverb (lake and shores),
+ * The audio graph: one AudioContext, a bus per kind of sound, a shared reverb that sounds like the chosen place,
  * and the noise buffers the synth plays from. Created on the first user gesture (browsers require that).
  */
 export type BusId = 'fireworks' | 'crowd' | 'music';
+/** Inputs of a placed sound (see Mixer.spot). */
+export interface Spot { dry: AudioNode; hall: AudioNode }
 export interface BusSetting { on: boolean; volume: number }
 export type MixSettings = Record<BusId, BusSetting>;
 
@@ -26,7 +31,7 @@ export function saveMix(mix: MixSettings): void {
 }
 
 export class Mixer {
-  readonly ctx: AudioContext;
+  readonly ctx: BaseAudioContext;
   /** Noise that dies away fast (bangs), and plain noise (hiss, crowd). */
   readonly decayNoise: AudioBuffer;
   readonly noise: AudioBuffer;
@@ -37,23 +42,26 @@ export class Mixer {
   readonly hall: GainNode;
   /** Songs go straight to the speakers, past the compressor, so the fireworks don't pump the music. */
   readonly music: GainNode;
+  private readonly conv: ConvolverNode;
+  private readonly wet: GainNode;
+  private place: Place | null = null;
 
-  constructor(private mix: MixSettings) {
-    const ctx = (this.ctx = new AudioContext());
+  /** `ctx`: a context of your own, e.g. an OfflineAudioContext to render sounds for a check. */
+  constructor(private mix: MixSettings, place: Place = 'lake', ctx: BaseAudioContext = new AudioContext()) {
+    this.ctx = ctx;
     const master = ctx.createGain(); master.gain.value = 0.8;
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 6;
-    master.connect(comp); comp.connect(ctx.destination);
+    // A limiter after the compressor: a finale (or one big bang) must never clip.
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -2; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.12;
+    master.connect(comp); comp.connect(limit); limit.connect(ctx.destination);
 
-    // Reverb: a made-up space of decaying noise.
-    const n = Math.floor(ctx.sampleRate * 2.6), imp = ctx.createBuffer(2, n, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) {
-      const d = imp.getChannelData(c);
-      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.4);
-    }
-    const conv = ctx.createConvolver(); conv.buffer = imp;
+    // Reverb: decaying noise plus echoes, shaped like the place (see setPlace).
+    this.conv = ctx.createConvolver();
     this.hall = ctx.createGain();
-    const wet = ctx.createGain(); wet.gain.value = 0.4;
-    this.hall.connect(conv); conv.connect(wet); wet.connect(comp);
+    this.wet = ctx.createGain();
+    this.hall.connect(this.conv); this.conv.connect(this.wet); this.wet.connect(comp);
+    this.setPlace(place);
 
     this.music = ctx.createGain(); this.music.connect(ctx.destination);
     this.crowd = ctx.createGain(); this.crowd.connect(master);
@@ -70,6 +78,17 @@ export class Mixer {
   }
 
   get now(): number { return this.ctx.currentTime; }
+
+  /** Makes the reverb sound like a place: a long echoing lake, a dark forest, rattling city streets. */
+  setPlace(place: Place): void {
+    if (place === this.place) return;
+    this.place = place;
+    const room = ROOMS[place], ctx = this.ctx, n = Math.floor(ctx.sampleRate * room.length);
+    const imp = ctx.createBuffer(2, n, ctx.sampleRate);
+    fillImpulse(room, ctx.sampleRate, [imp.getChannelData(0), imp.getChannelData(1)], Math.random);
+    this.conv.buffer = imp;
+    this.wet.gain.setTargetAtTime(room.wet, ctx.currentTime, 0.05);
+  }
   isOn(bus: BusId): boolean { return this.mix[bus].on; }
 
   apply(mix: MixSettings): void {
@@ -82,10 +101,26 @@ export class Mixer {
   }
 
   /** Sends a node to the speakers: fireworks with some reverb, or to the crowd bus. */
-  out(node: AudioNode, reverb: number, bus: BusId = 'fireworks'): void {
+  out(node: AudioNode, reverb: number, bus: BusId = 'fireworks', via?: Spot): void {
     if (bus === 'crowd') { node.connect(this.crowd); return; }
-    node.connect(this.fire);
-    if (reverb) { const s = this.ctx.createGain(); s.gain.value = reverb; node.connect(s); s.connect(this.fireHall); }
+    node.connect(via?.dry ?? this.fire);
+    if (reverb) { const s = this.ctx.createGain(); s.gain.value = reverb; node.connect(s); s.connect(via?.hall ?? this.fireHall); }
+  }
+
+  /**
+   * Inputs that place a sound in space: softer and duller when far away, panned left or right,
+   * with more of it in the reverb. Feeds the fireworks bus like `out` does.
+   */
+  spot(pan: number, gain: number, cutoff: number, reverb: number): Spot {
+    const ctx = this.ctx;
+    const dry = ctx.createGain(); dry.gain.value = gain;
+    const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = cutoff; air.Q.value = 0.5;
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    dry.connect(air).connect(p).connect(this.fire);
+    const hall = ctx.createGain(); hall.gain.value = gain * (1 + reverb);
+    const hp = ctx.createStereoPanner(); hp.pan.value = pan * 0.5;   // the reverb comes from a wider area
+    hall.connect(hp).connect(this.fireHall);
+    return { dry, hall };
   }
 
   /** A noise source starting at t; plain noise starts at a random offset so repeats don't sound alike. */
@@ -103,6 +138,8 @@ export class Mixer {
     return () => { try { src.stop(); } catch { /* already stopped */ } src.disconnect(); };
   }
 
-  suspend(): Promise<void> { return this.ctx.suspend(); }
-  resume(): Promise<void> { return this.ctx.state === 'suspended' ? this.ctx.resume() : Promise.resolve(); }
+  suspend(): Promise<void> { return this.ctx instanceof AudioContext ? this.ctx.suspend() : Promise.resolve(); }
+  resume(): Promise<void> {
+    return this.ctx instanceof AudioContext && this.ctx.state === 'suspended' ? this.ctx.resume() : Promise.resolve();
+  }
 }

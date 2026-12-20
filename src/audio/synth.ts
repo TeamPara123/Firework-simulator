@@ -1,4 +1,5 @@
-import type { BusId, Mixer } from './mixer';
+import type { BusId, Mixer, Spot } from './mixer';
+import { placementFor } from './space';
 import { kindOf, type EffectId } from '../engine/shells';
 import type { FireworkSounds } from '../engine/fireworks';
 import { rnd } from '../util/random';
@@ -9,9 +10,32 @@ import { rnd } from '../util/random';
  */
 export class Synth {
   private applauseUntil = 0;
+  /** Where the sounds being made now come from; null = straight ahead, nearby. */
+  private where: Spot | undefined;
+  /** Weight (0..1) of the shell whose sound is being made: bigger shells thump deeper and longer. */
+  private weight = 0.5;
+  /** How worked up the crowd is: rises with every burst, calms down over a few seconds. */
+  private excitement = 0;
+  private excitedAt = 0;
   constructor(private readonly m: Mixer) {}
 
   private get ctx() { return this.m.ctx; }
+
+  private out(node: AudioNode, reverb: number, bus: BusId = 'fireworks'): void { this.m.out(node, reverb, bus, this.where); }
+
+  /** Runs `make` with its sounds placed at world point (x, y) of a sky `width` wide. */
+  placed(x: number, y: number, width: number, weight: number, make: () => void): void {
+    const p = placementFor(x, y, width);
+    this.where = this.m.spot(p.pan, p.gain, p.cutoff, p.reverb);
+    this.weight = weight;
+    try { make(); } finally { this.where = undefined; this.weight = 0.5; }
+  }
+
+  /** A burst of `weight` at time t: the crowd gets more excited (a finale makes them roar). */
+  excite(t: number, weight: number): void {
+    this.excitement = Math.min(1.5, this.excitement * Math.exp(-Math.max(0, t - this.excitedAt) / 4) + 0.15 + 0.2 * weight);
+    this.excitedAt = Math.max(this.excitedAt, t);
+  }
 
   /** Bang: low thump, a sharp click and decaying noise. rate ≥ 4 gives a tiny crackle instead. */
   bang(t: number, vol: number, cutoff: number, rate: number, bus: BusId = 'fireworks'): void {
@@ -19,21 +43,22 @@ export class Synth {
     if (rate >= 4) {
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = rnd(2500, 7000); f.Q.value = 1.5;
       const g = ctx.createGain(); g.gain.setValueAtTime(vol * 1.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + rnd(0.008, 0.025));
-      m.noiseSource(m.noise, t, 1, 0.04).connect(f).connect(g); m.out(g, 0.15, bus); return;
+      m.noiseSource(m.noise, t, 1, 0.04).connect(f).connect(g); this.out(g, 0.15, bus); return;
     }
     rate *= rnd(0.9, 1.1);
     const f = ctx.createBiquadFilter(); f.type = 'lowpass';
     f.frequency.setValueAtTime(cutoff * rnd(0.9, 1.1), t); f.frequency.exponentialRampToValueAtTime(70, t + 1);
     const g = ctx.createGain(); g.gain.value = vol;
-    m.noiseSource(m.decayNoise, t, rate, 1.5).connect(f).connect(g); m.out(g, 0.5);
+    m.noiseSource(m.decayNoise, t, rate, 1.5).connect(f).connect(g); this.out(g, 0.5);
     if (vol >= 0.25 && rate < 2) {
-      const o = ctx.createOscillator(), og = ctx.createGain();   // the thump you feel in your chest
-      o.frequency.setValueAtTime(70 + 60 * rate, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.6);
-      og.gain.setValueAtTime(vol * 1.1, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
-      o.connect(og); m.out(og, 0.4); o.start(t); o.stop(t + 0.9);
+      // The thump you feel in your chest: lower and longer for bigger shells.
+      const o = ctx.createOscillator(), og = ctx.createGain(), w = this.weight, len = 0.55 + 0.6 * w;
+      o.frequency.setValueAtTime((70 + 60 * rate) * (1.25 - 0.5 * w), t); o.frequency.exponentialRampToValueAtTime(26 + 10 * (1 - w), t + len * 0.75);
+      og.gain.setValueAtTime(vol * (0.9 + 0.4 * w), t); og.gain.exponentialRampToValueAtTime(0.001, t + len);
+      o.connect(og); this.out(og, 0.4); o.start(t); o.stop(t + len + 0.1);
       const c = ctx.createBiquadFilter(); c.type = 'highpass'; c.frequency.value = 1800;   // sharp crack
       const cg = ctx.createGain(); cg.gain.setValueAtTime(vol * 0.6, t); cg.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
-      m.noiseSource(m.noise, t, 1, 0.1).connect(c).connect(cg); m.out(cg, 0.3);
+      m.noiseSource(m.noise, t, 1, 0.1).connect(c).connect(cg); this.out(cg, 0.3);
     }
   }
 
@@ -43,11 +68,11 @@ export class Synth {
     const o = ctx.createOscillator(), og = ctx.createGain();
     o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.2);
     og.gain.setValueAtTime(0.5, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.connect(og); m.out(og, 0.2); o.start(t); o.stop(t + 0.35);
+    o.connect(og); this.out(og, 0.2); o.start(t); o.stop(t + 0.35);
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
     f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(2800, t + l);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.07, t + 0.15); g.gain.exponentialRampToValueAtTime(0.001, t + l);
-    m.noiseSource(m.noise, t, 1, l + 0.1).connect(f).connect(g); m.out(g, 0.3);
+    m.noiseSource(m.noise, t, 1, l + 0.1).connect(f).connect(g); this.out(g, 0.3);
   }
 
   /** Crackling hiss of sparks: noise with flickering loudness. */
@@ -58,27 +83,27 @@ export class Synth {
     const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.type = 'sawtooth'; lfo.frequency.value = rnd(35, 60); lg.gain.value = 0.5;
     lfo.connect(lg); lg.connect(mod.gain);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t + l);
-    m.noiseSource(m.noise, t, 1, l + 0.1).connect(f).connect(mod).connect(g); m.out(g, 0.25);
+    m.noiseSource(m.noise, t, 1, l + 0.1).connect(f).connect(mod).connect(g); this.out(g, 0.25);
     lfo.start(t); lfo.stop(t + l + 0.1);
   }
 
   /** Bell: fundamental plus fast-fading overtones. */
   bell(t: number, freq: number, vol: number, type: OscillatorType = 'sine'): void {
-    const { ctx, m } = this;
+    const { ctx } = this;
     for (const [k, a, l] of [[1, 1, 1.4], [2.76, 0.4, 0.7], [5.4, 0.15, 0.35]]) {
       const o = ctx.createOscillator(), g = ctx.createGain(); o.type = k === 1 ? type : 'sine'; o.frequency.value = freq * k;
       g.gain.setValueAtTime(vol * a, t); g.gain.exponentialRampToValueAtTime(0.001, t + l);
-      o.connect(g); m.out(g, 0.5); o.start(t); o.stop(t + l + 0.05);
+      o.connect(g); this.out(g, 0.5); o.start(t); o.stop(t + l + 0.05);
     }
   }
 
   /** A tone that drops fast: "bloop". */
   bloop(t: number, f0: number, f1: number, vol: number): void {
-    const { ctx, m } = this;
+    const { ctx } = this;
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + 0.3);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-    o.connect(g); m.out(g, 0.35); o.start(t); o.stop(t + 0.45);
+    o.connect(g); this.out(g, 0.35); o.start(t); o.stop(t + 0.45);
   }
 
   /** Whistle: pure tone, an overtone, vibrato and a bit of breath. */
@@ -97,7 +122,7 @@ export class Synth {
     f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
     const ng = ctx.createGain(); ng.gain.value = vol * 3;
     m.noiseSource(m.noise, t, 1, dur + 0.1).connect(f).connect(ng).connect(mix);
-    m.out(mix, 0.35);
+    this.out(mix, 0.35);
     for (const x of [o, o2, l]) { x.start(t); x.stop(t + dur + 0.05); }
   }
 
@@ -111,6 +136,9 @@ export class Synth {
   /** Crowd: swelling cheer, voices with vibrato, applause when it was a big one. */
   cheer(t: number, strength: number): void {
     if (!this.m.isOn('crowd')) return;
+    // A single shell gets polite interest, a burst of many a roar.
+    const mood = Math.exp(-Math.max(0, t - this.excitedAt) / 4) * this.excitement;
+    strength = Math.min(1.6, strength * (0.55 + Math.min(1, mood)));
     const { ctx, m } = this;
     for (const [fr, v] of [[550, 0.07], [1700, 0.05]]) {
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4;
@@ -118,7 +146,7 @@ export class Synth {
       const mod = ctx.createGain(); mod.gain.value = 0.6;
       const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = rnd(5, 9); lg.gain.value = 0.4; l.connect(lg); lg.connect(mod.gain);
       const g = ctx.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(v * strength, t + 0.4); g.gain.linearRampToValueAtTime(0.001, t + 1.8);
-      m.noiseSource(m.noise, t, 1, 1.9).connect(f).connect(mod).connect(g); m.out(g, 0.2, 'crowd');
+      m.noiseSource(m.noise, t, 1, 1.9).connect(f).connect(mod).connect(g); this.out(g, 0.2, 'crowd');
       l.start(t); l.stop(t + 1.9);
     }
     for (let i = 0; i < 2 + Math.round(4 * strength); i++) {
@@ -129,7 +157,7 @@ export class Synth {
       for (const fr of [rnd(700, 950), rnd(1100, 1500)]) {
         const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fr; f.Q.value = 5; o.connect(f); f.connect(vg);
       }
-      m.out(vg, 0.3, 'crowd'); o.start(s); vb.start(s); o.stop(s + 0.9); vb.stop(s + 0.9);
+      this.out(vg, 0.3, 'crowd'); o.start(s); vb.start(s); o.stop(s + 0.9); vb.stop(s + 0.9);
     }
     if (strength > 0.6) this.applause(t + 0.7);
   }
@@ -256,16 +284,21 @@ export const EFFECT_SOUNDS: Record<EffectId, EffectSound> = {
 const NO_STRAYS = new Set<EffectId>(['scream', 'candle', 'fancake', 'mine', 'fountain', 'salute']);
 
 /** Connects the engine to the synth: mortar + whistle on launch, the effect's bang plus stray whistles on burst. */
-export function fireworkSounds(getSynth: () => Synth | null, now: () => number): FireworkSounds {
+export function fireworkSounds(getSynth: () => Synth | null, now: () => number, width: () => number): FireworkSounds {
   return {
-    launch(effect, flight) {
+    launch(effect, flight, x) {
       const s = getSynth(); if (!s) return;
-      const t = now(); if (kindOf(effect) === 'shell') s.mortar(t, flight); EFFECT_SOUNDS[effect].launch(s, t, flight);
+      const t = now();
+      s.placed(x, 1, width(), 0.5, () => { if (kindOf(effect) === 'shell') s.mortar(t, flight); EFFECT_SOUNDS[effect].launch(s, t, flight); });
     },
-    burst(effect, delay, weight, duration) {
+    burst(effect, delay, weight, duration, at) {
       const s = getSynth(); if (!s) return;
-      const t = now() + delay; EFFECT_SOUNDS[effect].burst(s, t, weight, duration);
-      if (!NO_STRAYS.has(effect)) for (let i = 0; i < 3; i++) s.whistle(t + rnd(0, 0.6), rnd(2500, 3600), rnd(700, 1200), 0.8, 0.05);
+      const t = now() + delay;
+      if (kindOf(effect) === 'shell') s.excite(t, weight);   // fountain sprays and candle balls don't count as bursts
+      s.placed(at.x, at.y, width(), weight, () => {
+        EFFECT_SOUNDS[effect].burst(s, t, weight, duration);
+        if (!NO_STRAYS.has(effect)) for (let i = 0; i < 3; i++) s.whistle(t + rnd(0, 0.6), rnd(2500, 3600), rnd(700, 1200), 0.8, 0.05);
+      });
     },
   };
 }

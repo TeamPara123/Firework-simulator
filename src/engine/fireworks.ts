@@ -10,9 +10,10 @@ export interface ShellOptions { effect: EffectId; color: ColorId; size: SizeId }
 
 /** What the engine tells the sound side; times are seconds from now. */
 export interface FireworkSounds {
-  launch(effect: EffectId, flight: number): void;
-  /** `duration` (s) for effects that last: a fountain's spray. */
-  burst(effect: EffectId, delay: number, weight: number, duration?: number): void;
+  /** `x`: where it is launched, in world units. */
+  launch(effect: EffectId, flight: number, x: number): void;
+  /** `duration` (s) for effects that last (a fountain's spray); `at`: where it goes off, in world units. */
+  burst(effect: EffectId, delay: number, weight: number, duration: number | undefined, at: { x: number; y: number }): void;
 }
 
 export interface LaunchExtra {
@@ -111,7 +112,7 @@ export class Fireworks {
     this.shells.push(s);
     // A shell that is already well on its way makes no launch sound; the rest of its flight still happens.
     if (late < 0.15) {
-      this.sounds.launch(o.effect, flight);
+      this.sounds.launch(o.effect, flight, sx);
       const ball = kind === 'ball';
       this.addLight({ x: sx, y: 1, hue: ball ? hue : 35, spike: ball ? 0.2 : 0.35, glow: 0, r: 0.25 });   // flash at the tube
       this.addPuff(sx, 0.985, ball ? 0.008 : 0.012, ball ? 0.25 : 0.35);
@@ -216,7 +217,7 @@ export class Fireworks {
         type: 'spray', left: total - late, x: s.sx, tilt, speed: launchSpeedFor(h, STAR.drag, STAR.gravity),
         hue: s.hue, weight, rng: r, acc: 0, light: null, puffClock: 0,
       });
-      this.sounds.burst(s.effect, soundDelay(1), weight, total - late);
+      this.sounds.burst(s.effect, soundDelay(1), weight, total - late, { x: s.sx, y: 1 });
       return;
     }
     if (late > 0.3) return;   // a mine is over in a moment: after a jump there is nothing left to show
@@ -229,7 +230,7 @@ export class Fireworks {
         drag: STAR.drag, gravity: STAR.gravity, size: 1.8 / 720, flags: FLAG_STAR | FLAG_TRAIL,
       });
     }
-    this.sounds.burst(s.effect, soundDelay(1), weight);
+    this.sounds.burst(s.effect, soundDelay(1), weight, undefined, { x: s.sx, y: 1 });
     this.addLight({ x: s.sx, y: 0.97, hue: s.hue, spike: 0.8, glow: 0.3, r: 0.35 });
     this.addPuff(s.sx, 0.98, 0.02 + 0.015 * weight, 0.5);
   }
@@ -261,7 +262,7 @@ export class Fireworks {
         drag: STAR.drag, gravity: STAR.gravity, size: 1 / 720, flags: FLAG_STAR,
       });
     }
-    this.sounds.burst(s.effect, soundDelay(s.ty), SIZES[s.size].weight);
+    this.sounds.burst(s.effect, soundDelay(s.ty), SIZES[s.size].weight, undefined, { x: s.x, y: s.y });
     this.addLight({ x: s.x, y: s.y, hue: s.hue, spike: 0.25, glow: 0.1, r: 0.2 });
   }
 
@@ -275,7 +276,7 @@ export class Fireworks {
       });
     }
     const weight = SIZES[s.size].weight;
-    if (hueOverride === undefined) this.sounds.burst(s.effect, soundDelay(s.ty), weight);   // a second break is in the first one's sound
+    if (hueOverride === undefined) this.sounds.burst(s.effect, soundDelay(s.ty), weight, undefined, { x: s.tx, y: s.ty });   // a second break is in the first one's sound
     this.flash = 0.1 + 0.15 * weight;
     this.flashHue = hue;
     this.addLight({

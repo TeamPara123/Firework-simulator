@@ -36,13 +36,13 @@ let editor: Editor | null = null;
 
 /** Audio may only start after a user gesture; the first click or key creates it. */
 function startAudio(): void {
-  if (!mixer) { mixer = new Mixer(mix); synth = new Synth(mixer); }
+  if (!mixer) { mixer = new Mixer(mix, sceneChoice.place); synth = new Synth(mixer); }
   else if (!paused) void mixer.resume();
 }
 
 function ensureAudio(): Mixer { startAudio(); return mixer!; }
 
-const fireworks = new Fireworks(fireworkSounds(() => synth, () => mixer?.now ?? 0));
+const fireworks = new Fireworks(fireworkSounds(() => synth, () => mixer?.now ?? 0, () => worldWidth(viewport)));
 const scene = new Scene();
 const canvas = h('canvas', { id: 'sky', 'aria-label': nl.skyLabel });
 const renderer = new SkyRenderer(canvas);
@@ -218,7 +218,7 @@ const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => vo
 const playback = new PlaybackBar(player, stopShow);
 let holdMs = loadHoldInterval();
 const settings = new SettingsPanel(sceneChoice, mix, holdMs, {
-  sceneChanged(c) { saveScene(c); scene.build(viewport, c); },
+  sceneChanged(c) { saveScene(c); scene.build(viewport, c); mixer?.setPlace(c.place); },
   mixChanged(m) { saveMix(m); mixer?.apply(m); },
   holdIntervalChanged(ms) { holdMs = ms; saveHoldInterval(ms); },
 });
