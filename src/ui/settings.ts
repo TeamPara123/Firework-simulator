@@ -37,13 +37,19 @@ export class SettingsPanel {
     const holding = h('section', {}, h('h3', {}, nl.settings.hold),
       h('div', { class: 'mix-row' }, h('div', {}, h('small', {}, nl.settings.holdHelp)), holdValue, hold));
 
+    const crowd = h('button', { class: 'switch', role: 'switch', 'aria-label': nl.settings.crowd });
+    const syncCrowd = () => crowd.setAttribute('aria-checked', String(scene.crowd));
+    crowd.addEventListener('click', () => { scene.crowd = !scene.crowd; syncCrowd(); hooks.sceneChanged(scene); });
+    syncCrowd();
+
     const sound = h('section', {}, h('h3', {}, nl.settings.sound), ...MIX_ROWS.map(([k, [name, help]]) => this.mixRow(k, name, help)));
 
     this.el = h('section', { class: 'panel', role: 'dialog', 'aria-label': nl.settings.title, hidden: true },
       h('header', {}, h('h2', {}, nl.settings.title), close),
       h('section', {}, h('h3', {}, nl.settings.scene),
         h('div', { class: 'field' }, h('small', {}, nl.settings.time), times),
-        h('div', { class: 'field' }, h('small', {}, nl.settings.place), places)),
+        h('div', { class: 'field' }, h('small', {}, nl.settings.place), places),
+        h('div', { class: 'mix-row' }, h('div', {}, h('b', {}, nl.settings.crowd), h('small', {}, nl.settings.crowdHelp)), crowd)),
       holding,
       sound,
       h('small', {}, nl.settings.hint),

@@ -31,6 +31,8 @@ export const nl = {
     scene: 'Omgeving',
     time: 'Tijd van de dag',
     place: 'Plaats',
+    crowd: 'Publiek vooraan',
+    crowdHelp: 'Silhouetten met gsm’s en lichtstaafjes',
     sound: 'Geluid',
     hold: 'Muis ingedrukt houden',
     holdHelp: 'Blijft afvuren waar de muis is; tijd tussen twee schoten',

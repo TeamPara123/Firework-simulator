@@ -4,6 +4,7 @@
  */
 export const FLAG_TRAIL = 1;   // leaves a short fading trail behind
 export const FLAG_FLICKER = 2; // flickers (crackle)
+export const FLAG_STAR = 4;    // a star of a burst (not a trail or exhaust spark): changes colour as it burns
 
 /** Hue for white light; other hues are 0..359. */
 export const WHITE = -1;

@@ -277,8 +277,18 @@ function frame(now: number): void {
     stepper.advance(dt);
     player.tick();   // after the step: a shot launched late already carries this frame in its `late`
     editor?.tick();
+    const t0 = performance.now();
     renderer.draw(fireworks, scene, sceneChoice, dt);
+    if (import.meta.env.DEV) devPerf(performance.now() - t0);
   }
   requestAnimationFrame(frame);
+
+/** Dev only: draw times of the last 600 frames and the particle count, readable as `window.perf`. */
+function devPerf(ms: number): void {
+  const w = window as unknown as { perf?: { draw: number[]; particles: number } };
+  const p = (w.perf ??= { draw: [], particles: 0 });
+  p.draw.push(ms); if (p.draw.length > 600) p.draw.shift();
+  p.particles = Math.max(p.particles, fireworks.particles.count);
+}
 }
 requestAnimationFrame(frame);

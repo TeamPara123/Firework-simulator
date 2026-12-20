@@ -9,19 +9,27 @@ export const TIMES = ['night', 'dusk', 'day'] as const;
 export const PLACES = ['lake', 'forest', 'sea', 'coast', 'city'] as const;
 export type TimeOfDay = (typeof TIMES)[number];
 export type Place = (typeof PLACES)[number];
-export interface SceneChoice { time: TimeOfDay; place: Place }
+export interface SceneChoice {
+  time: TimeOfDay; place: Place;
+  /** Silhouettes of an audience along the bottom edge. */
+  crowd: boolean;
+}
+
+/** A small light in the scene that twinkles: a phone screen or glow stick in the crowd (CSS pixels). */
+export interface Glint { x: number; y: number; hue: number; size: number; phase: number }
 
 const STORAGE_KEY = 'vuurwerk-achtergrond-v2';
 const V1_TIME: Record<string, TimeOfDay> = { nacht: 'night', schemering: 'dusk', dag: 'day' };
 const V1_PLACE: Record<string, Place> = { meer: 'lake', bos: 'forest', zee: 'sea', kust: 'coast', stad: 'city' };
 
 export function loadScene(): SceneChoice {
-  const c: SceneChoice = { time: 'night', place: 'lake' };
+  const c: SceneChoice = { time: 'night', place: 'lake', crowd: true };
   try {
     const v2 = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (v2) {
       if (TIMES.includes(v2.time)) c.time = v2.time;
       if (PLACES.includes(v2.place)) c.place = v2.place;
+      if (typeof v2.crowd === 'boolean') c.crowd = v2.crowd;   // older stored choices have no crowd yet
       return c;
     }
     const v1 = JSON.parse(localStorage.getItem('vuurwerk-achtergrond-v1') || 'null');   // carry over v1's choice once
@@ -67,6 +75,10 @@ type Ctx = CanvasRenderingContext2D;
 export class Scene {
   readonly back = document.createElement('canvas');
   readonly front = document.createElement('canvas');
+  /** A band of haze just above the horizon, as wide as the screen and seamless, slid sideways while drawing. */
+  readonly mist = document.createElement('canvas');
+  /** Twinkling lights drawn every frame on top of the scene. */
+  glints: Glint[] = [];
 
   build(v: Viewport, choice: SceneChoice): void {
     const { w: W, h: H, horizon: HZ, dpr } = v;
@@ -191,6 +203,58 @@ export class Scene {
           const z = f.createRadialGradient(x, y0, 0, x, y0, 38);
           z.addColorStop(0, 'rgba(255,214,128,.7)'); z.addColorStop(1, 'rgba(255,214,128,0)'); f.fillStyle = z; f.fillRect(x - 38, y0 - 38, 76, 76);
         }
+      }
+    }
+
+    // Lights on the far shore, and their streaks in the water.
+    if ((P === 'lake' || P === 'coast') && !day) {
+      for (let i = 0; i < 26; i++) {
+        const x = r() * W, a = 0.5 + r() * 0.5;
+        if (P === 'coast' && x < W * 0.3) continue;   // behind the cliff
+        b.fillStyle = `rgba(255,${190 + Math.round(r() * 40)},120,${a})`; b.fillRect(x, HZ - 2 - r() * 2, 1.6, 1.6);
+        b.fillStyle = `rgba(255,200,120,${a * 0.25})`; b.fillRect(x - 0.3, HZ + 2, 1.2, 6 + r() * 14);
+      }
+    }
+
+    // Haze band: soft ellipses that wrap round, so it can slide forever.
+    const mh = Math.max(4, Math.round(HZ * 0.14));
+    this.mist.width = Math.round(W * dpr); this.mist.height = Math.round(mh * dpr);
+    const m = this.mist.getContext('2d')!;
+    m.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let i = 0; i < 18; i++) {
+      const x = r() * W, y = mh * (0.45 + r() * 0.3), rx = W * (0.08 + r() * 0.12), ry = mh * (0.18 + r() * 0.2);
+      for (const dx of [-W, 0, W]) {
+        const z = m.createRadialGradient(x + dx, y, 0, x + dx, y, rx);
+        z.addColorStop(0, `rgba(${hexRgb(haze).join(',')},.5)`); z.addColorStop(1, `rgba(${hexRgb(haze).join(',')},0)`);
+        m.save(); m.translate(x + dx, y); m.scale(1, ry / rx); m.translate(-(x + dx), -y);
+        m.fillStyle = z; m.fillRect(x + dx - rx, y - rx, rx * 2, rx * 2); m.restore();
+      }
+    }
+
+    this.glints = [];
+    if (choice.crowd) crowd(f, v, day ? '#2b2e38' : mix(sil, '#000000', 0.35), !day, r, this.glints);
+  }
+}
+
+/** An audience seen from behind: heads and shoulders, some raised phones and glow sticks. */
+function crowd(f: Ctx, v: Viewport, colour: string, lights: boolean, r: Rng, glints: Glint[]): void {
+  const { w: W, h: H } = v, k = Math.min(1.3, Math.max(0.6, H / 900));
+  f.fillStyle = colour; f.strokeStyle = colour; f.lineCap = 'round';
+  for (const row of [0, 1]) {
+    const base = H - (row ? 2 : 26) * k;
+    for (let x = -10 + r() * 8; x < W + 10; x += (row ? 15 : 13) * k + r() * 12 * k) {
+      const hr = (row ? 11 : 8) * k * (0.85 + r() * 0.3), y = base - r() * 6 * k - hr * 2.2;
+      f.beginPath(); f.arc(x, y, hr, 0, 7); f.fill();
+      f.beginPath(); f.ellipse(x, y + hr * 2.4, hr * 2.1, hr * 1.5, 0, Math.PI, 0); f.fill();
+      f.fillRect(x - hr * 2.1, y + hr * 2.4, hr * 4.2, H);
+      const roll = r();
+      if (roll < 0.1) {   // raised phone
+        const px = x + (r() - 0.5) * hr * 3, py = y - hr * 2.6;
+        f.lineWidth = 2.2 * k; f.beginPath(); f.moveTo(x + (px > x ? hr : -hr), y + hr * 2); f.lineTo(px, py + 4 * k); f.stroke();
+        f.fillRect(px - 3.5 * k, py - 6 * k, 7 * k, 11 * k);
+        if (lights) glints.push({ x: px, y: py - k, hue: 210, size: 6 * k, phase: r() * 7 });
+      } else if (roll < 0.15 && lights) {   // glow stick
+        glints.push({ x: x + (r() - 0.5) * hr * 2, y: y - hr * 1.8, hue: [130, 320, 190, 55][Math.floor(r() * 4)], size: 6 * k, phase: r() * 7 });
       }
     }
   }

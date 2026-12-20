@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Fireworks, type FireworkSounds } from './fireworks';
-import { ParticlePool } from './particles';
+import { FLAG_STAR, ParticlePool } from './particles';
 import { FixedStepper, STEP, stepParticles } from './physics';
 import { EFFECT_IDS, SIZES, burstStars, flightTime } from './shells';
 import { clampTarget, makeViewport } from './world';
@@ -96,5 +96,53 @@ describe('resizing the window', () => {
     expect(shell.tx / 3).toBeCloseTo(0.8);
     expect(fw.particles.x[0]).toBeCloseTo(starXs[0] * 1.5);
     expect(fw.shells[0].y).toBe(shell.y);   // heights are in sky heights and stay
+    const smokeX = fw.smoke[0].x, lightX = fw.lights[0].x;
+    fw.scaleX(2);
+    expect(fw.smoke[0].x).toBeCloseTo(smokeX * 2);
+    expect(fw.lights[0].x).toBeCloseTo(lightX * 2);
+  });
+});
+
+describe('light and smoke', () => {
+  const burstOnce = () => {
+    const fw = new Fireworks(silent(), seeded(5));
+    fw.launch(1, 0.3, { effect: 'peony', color: 'green', size: 'XL' }, 1);
+    for (let i = 0; i < Math.ceil(flightTime(0.3) / STEP) + 1; i++) fw.step();
+    return fw;
+  };
+
+  it('a burst lights up its surroundings in its colour and leaves smoke', () => {
+    const fw = burstOnce();
+    const light = fw.lights.find(l => l.hue === 130)!;
+    expect(light).toMatchObject({ x: 1, y: 0.3 });
+    expect(fw.smoke.length).toBeGreaterThanOrEqual(6 + 1);   // XL burst plus the mortar's puff
+  });
+
+  it('the light dies down within seconds; the smoke drifts off with the wind and goes', () => {
+    const fw = burstOnce(), x0 = fw.smoke[fw.smoke.length - 1].x;
+    for (let i = 0; i < 4 / STEP; i++) fw.step();
+    expect(fw.lights).toHaveLength(0);
+    expect(fw.smoke[fw.smoke.length - 1].x).toBeGreaterThan(x0 + 0.02);
+    for (let i = 0; i < 10 / STEP; i++) fw.step();
+    expect(fw.smoke).toHaveLength(0);
+  });
+
+  it('clearing the sky also clears smoke and light', () => {
+    const fw = burstOnce();
+    fw.clear();
+    expect(fw.smoke).toHaveLength(0);
+    expect(fw.lights).toHaveLength(0);
+  });
+
+  it('smoke does not change the shape of a seeded shell', () => {
+    const stars = (seed: number) => {
+      const fw = new Fireworks(silent(), seeded(seed));
+      fw.launch(1, 0.3, { effect: 'ring', color: 'red', size: 'M' }, 1, { seed: 42 });
+      for (let i = 0; i < Math.ceil(flightTime(0.3) / STEP) + 1; i++) fw.step();
+      const p = fw.particles, out: number[] = [];
+      for (let i = 0; i < p.count; i++) if (p.flags[i] & FLAG_STAR) out.push(p.vx[i], p.vy[i]);
+      return out;
+    };
+    expect(stars(1)).toEqual(stars(9));
   });
 });
