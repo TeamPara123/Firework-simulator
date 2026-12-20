@@ -1,6 +1,9 @@
-import { ParticlePool, WHITE } from './particles';
+import { FLAG_CHANGE, FLAG_STROBE, ParticlePool, WHITE, changedHue } from './particles';
 import { STEP, stepParticles } from './physics';
-import { type ColorId, type EffectId, EFFECTS, STAR, burstHue, burstStars, flightTime, isGround } from './shells';
+import {
+  COLOR_HUES, COLOR_IDS, type ColorId, type EffectId, EFFECTS, STAR, burstHue, burstStars, flightTime, isGround, kindOf,
+} from './shells';
+import { calm, strobeRate } from './render/calm';
 import { Fireworks } from './fireworks';
 import { seeded } from '../util/random';
 
@@ -61,4 +64,93 @@ export function drawEffectIcon(canvas: HTMLCanvasElement, effect: EffectId, colo
     c.fillStyle = h === WHITE ? `rgba(255,255,255,${a})` : `hsla(${h},100%,${58 + 12 * a}%,${a})`;
     c.fillRect(cx + pool.x[i] * scale - 0.75, cy + (pool.y[i] + oy) * scale - 0.75, 1.5, 1.5);
   }
+}
+
+
+/** The colour to run the engine with for an icon: the effect's own, else (for "auto") the icon's usual hue. */
+function iconColor(effect: EffectId, color: ColorId): ColorId {
+  if (color !== 'auto' || EFFECTS[effect].autoHue !== undefined) return color;
+  const want = ICON_HUES[effect];
+  let best: ColorId = 'red', diff = Infinity;
+  for (const id of COLOR_IDS) {
+    const h = COLOR_HUES[id];
+    if (h === null || h < 0) continue;
+    const d = Math.min(Math.abs(h - want), 360 - Math.abs(h - want));
+    if (d < diff) { diff = d; best = id; }
+  }
+  return best;
+}
+
+/** Seconds one loop of an effect's moving icon lasts. */
+const LOOP: Partial<Record<EffectId, number>> = {
+  kamuro: 2.8, willow: 2.6, palm: 2.6, double: 2.1, crossette: 1.9, salute: 1.1, candle: 1.9, fountain: 2.1,
+};
+
+/** Starts the effect in a fresh, silent engine: what one loop of the moving icon shows. */
+function startLoop(effect: EffectId, color: ColorId): { fw: Fireworks; script: [number, () => void][] } {
+  const fw = new Fireworks(SILENT, seeded(5), 4000), opts = { effect, color: iconColor(effect, color), size: 'M' as const };
+  const kind = kindOf(effect), script: [number, () => void][] = [];
+  if (kind === 'shell') {
+    // Launched almost at the top, so the icon shows the burst rather than a long climb.
+    script.push([0, () => fw.launch(0, 0.5, opts, 0, { from: 0, seed: 7, late: flightTime(0.5) - 0.12 })]);
+  } else if (effect === 'fancake') {
+    for (let k = 0; k < 5; k++) script.push([k * 0.12, () => fw.launch((k - 2) * 0.07, 0.35, opts, 0, { from: 0, seed: 7 + k })]);
+  } else if (kind === 'ball') {
+    for (let k = 0; k < 4; k++) script.push([k * 0.35, () => fw.launch(0, 0.35, opts, 0, { from: 0, seed: 7 + k })]);
+  } else script.push([0, () => fw.launch(0, 0.35, opts, 0, { from: 0, seed: 7, duration: 1.4 })]);
+  return { fw, script };
+}
+
+/**
+ * Plays an effect over and over in its icon (while the pointer or the focus is on it); returns a stop function
+ * that puts the still back. With "fewer flashes" on, the icon stays still.
+ */
+export function animateEffectIcon(canvas: HTMLCanvasElement, effect: EffectId, color: ColorId, dpr: number): () => void {
+  if (calm.on) return () => {};
+  const css = canvas.clientWidth || 40, px = Math.round(css * dpr);
+  if (canvas.width !== px) { canvas.width = px; canvas.height = px; }
+  const c = canvas.getContext('2d')!, ground = isGround(effect);
+  const scale = ground ? css / 0.7 : css / 0.5, cx = css / 2, cy = ground ? css * 0.98 - scale : css / 2 - 0.5 * scale - css * 0.04;
+  const loop = LOOP[effect] ?? 1.7;
+  let run = startLoop(effect, color), t = 0, next = 0, last = performance.now(), frame = 0;
+
+  const draw = () => {
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, css, css);
+    c.globalCompositeOperation = 'lighter';
+    const p = run.fw.particles;
+    for (let i = 0; i < p.count; i++) {
+      const frac = p.life[i] / p.maxLife[i], f = p.flags[i];
+      if ((f & FLAG_STROBE) && frac < 0.85 && ((p.maxLife[i] - p.life[i]) * strobeRate() + i * 0.37) % 1 < 0.55) continue;
+      const h = (f & FLAG_CHANGE) && frac < 0.5 ? changedHue(p.hue[i]) : p.hue[i], a = Math.min(1, frac * 1.4);
+      c.fillStyle = h === WHITE ? `rgba(255,255,255,${a})` : `hsla(${h},100%,${58 + 12 * a}%,${a})`;
+      c.fillRect(cx + p.x[i] * scale - 0.75, cy + p.y[i] * scale - 0.75, 1.5, 1.5);
+    }
+    for (const sh of run.fw.shells) {
+      c.fillStyle = sh.kind === 'ball' ? `hsl(${sh.hue},100%,70%)` : '#ffd89a';
+      c.fillRect(cx + sh.x * scale - 1.25, cy + sh.y * scale - 1.25, 2.5, 2.5);
+    }
+  };
+  const tick = (now: number) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    for (let s = 0; s < dt; s += STEP) {
+      while (next < run.script.length && run.script[next][0] <= t) run.script[next++][1]();
+      run.fw.step(STEP); t += STEP;
+    }
+    if (t >= loop) { run = startLoop(effect, color); t = 0; next = 0; }
+    draw();
+    frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+  return () => { cancelAnimationFrame(frame); drawEffectIcon(canvas, effect, color, dpr); };
+}
+
+/** Plays an effect's icon while the pointer is over its button or the button has the focus. */
+export function previewOnHover(button: HTMLElement, canvas: HTMLCanvasElement, effect: () => EffectId, color: () => ColorId): void {
+  let stop: (() => void) | null = null;
+  const start = () => { stop?.(); stop = animateEffectIcon(canvas, effect(), color(), devicePixelRatio); };
+  const end = () => { stop?.(); stop = null; };
+  button.addEventListener('pointerenter', start);
+  button.addEventListener('pointerleave', () => { if (document.activeElement !== button) end(); });
+  button.addEventListener('focus', start);
+  button.addEventListener('blur', end);
 }

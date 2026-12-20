@@ -1,5 +1,5 @@
 import { nl } from '../i18n/nl';
-import { drawEffectIcon } from '../engine/preview';
+import { drawEffectIcon, previewOnHover } from '../engine/preview';
 import {
   AIR_EFFECTS, COLOR_HUES, COLOR_IDS, GROUND_EFFECTS, SIZE_IDS, type ColorId, type EffectId, type SizeId,
 } from '../engine/shells';
@@ -52,6 +52,7 @@ export class Playbar {
       for (const id of ids) {
         const b = h('button', { class: 'pop-effect' }, h('canvas', { class: 'effect' }), h('span', {}, nl.effects[id]));
         b.addEventListener('click', () => { this.setEffect(id); this.setPicker(false); });
+        previewOnHover(b, b.querySelector('canvas')!, () => id, () => this.choice.color);
         this.effectButtons.push(b); grid.append(b);
       }
       this.picker.append(h('h4', {}, nl.effectGroups[group]), grid);
@@ -62,7 +63,17 @@ export class Playbar {
     document.addEventListener('pointerdown', e => {
       if (!this.picker.hidden && !this.picker.contains(e.target as Node) && !this.effectToggle.contains(e.target as Node)) this.setPicker(false);
     });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !this.picker.hidden) { this.setPicker(false); this.effectToggle.focus(); } });
+    document.addEventListener('keydown', e => {
+      if (this.picker.hidden) return;
+      if (e.key === 'Escape') { this.setPicker(false); this.effectToggle.focus(); return; }
+      // Arrow keys walk through the picker (up and down by a row) instead of changing the effect behind it.
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -this.pickerColumns(), ArrowDown: this.pickerColumns() }[e.key];
+      if (step === undefined) return;
+      e.preventDefault(); e.stopPropagation();
+      const i = this.effectButtons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = i < 0 ? this.effectIds.indexOf(this.choice.effect) : Math.max(0, Math.min(this.effectButtons.length - 1, i + step));
+      this.effectButtons[next]?.focus();
+    });
     const effects = h('div', { class: 'group' }, this.effectToggle);
 
     const colors = h('div', { class: 'colors', role: 'group', 'aria-label': nl.groups.color });
@@ -119,8 +130,16 @@ export class Playbar {
   }
 
   get pickerOpen(): boolean { return !this.picker.hidden; }
+  /** Buttons per row in the picker's first group, as laid out now. */
+  private pickerColumns(): number {
+    const top = this.effectButtons[0]?.offsetTop ?? 0;
+    const n = this.effectButtons.findIndex(b => b.offsetTop !== top);
+    return n > 0 ? n : this.effectButtons.length;
+  }
   setPicker(open: boolean): void {
+    const hadFocus = this.picker.contains(document.activeElement);
     this.picker.hidden = !open;
+    if (!open && hadFocus) this.effectToggle.focus();   // the focus doesn't fall back to the page
     this.effectToggle.setAttribute('aria-expanded', String(open));
     if (open) { this.drawIcons(); (this.effectButtons[this.effectIds.indexOf(this.choice.effect)] ?? this.effectButtons[0]).focus(); }
   }

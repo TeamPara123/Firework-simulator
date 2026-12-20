@@ -8,6 +8,7 @@ export interface SettingsHooks {
   sceneChanged(c: SceneChoice): void;
   mixChanged(m: MixSettings): void;
   holdIntervalChanged(ms: number): void;
+  calmChanged(on: boolean): void;
 }
 
 const MIX_ROWS: [BusId, readonly [string, string]][] = [['fireworks', nl.mix.fireworks], ['crowd', nl.mix.crowd], ['music', nl.mix.music]];
@@ -16,7 +17,10 @@ const MIX_ROWS: [BusId, readonly [string, string]][] = [['fireworks', nl.mix.fir
 export class SettingsPanel {
   readonly el: HTMLElement;
 
-  constructor(scene: SceneChoice, private readonly mix: MixSettings, holdMs: number, private readonly hooks: SettingsHooks) {
+  /** Where the focus was before the panel opened, to return it there. */
+  private returnFocus: HTMLElement | null = null;
+
+  constructor(scene: SceneChoice, private readonly mix: MixSettings, holdMs: number, calmOn: boolean, private readonly hooks: SettingsHooks) {
     const close = h('button', { class: 'btn primary' }, nl.settings.close);
     close.addEventListener('click', () => this.close());
 
@@ -42,6 +46,15 @@ export class SettingsPanel {
     crowd.addEventListener('click', () => { scene.crowd = !scene.crowd; syncCrowd(); hooks.sceneChanged(scene); });
     syncCrowd();
 
+    const calmSwitch = h('button', { class: 'switch', role: 'switch', 'aria-label': nl.settings.calm });
+    calmSwitch.setAttribute('aria-checked', String(calmOn));
+    calmSwitch.addEventListener('click', () => {
+      const on = calmSwitch.getAttribute('aria-checked') !== 'true';
+      calmSwitch.setAttribute('aria-checked', String(on)); hooks.calmChanged(on);
+    });
+    const view = h('section', {}, h('h3', {}, nl.settings.view),
+      h('div', { class: 'mix-row' }, h('div', {}, h('b', {}, nl.settings.calm), h('small', {}, nl.settings.calmHelp)), calmSwitch));
+
     const sound = h('section', {}, h('h3', {}, nl.settings.sound), ...MIX_ROWS.map(([k, [name, help]]) => this.mixRow(k, name, help)));
 
     this.el = h('section', { class: 'panel', role: 'dialog', 'aria-label': nl.settings.title, hidden: true },
@@ -50,16 +63,28 @@ export class SettingsPanel {
         h('div', { class: 'field' }, h('small', {}, nl.settings.time), times),
         h('div', { class: 'field' }, h('small', {}, nl.settings.place), places),
         h('div', { class: 'mix-row' }, h('div', {}, h('b', {}, nl.settings.crowd), h('small', {}, nl.settings.crowdHelp)), crowd)),
+      view,
       holding,
       sound,
       h('small', {}, nl.settings.hint),
       h('small', {}, nl.settings.shortcuts));
-    addEventListener('keydown', e => { if (e.key === 'Escape') this.close(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && this.isOpen) this.close(); });
   }
 
   get isOpen(): boolean { return !this.el.hidden; }
-  open(): void { this.el.hidden = false; }
-  close(): void { this.el.hidden = true; }
+  /** Opens the panel with the focus in it; closing puts the focus back where it was. */
+  open(): void {
+    this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.el.hidden = false;
+    this.el.querySelector<HTMLElement>('button[aria-pressed="true"], button')?.focus();
+  }
+  close(): void {
+    if (this.el.hidden) return;
+    const hadFocus = this.el.contains(document.activeElement);
+    this.el.hidden = true;
+    if (hadFocus && this.returnFocus?.isConnected) this.returnFocus.focus();
+    this.returnFocus = null;
+  }
   toggle(): void { if (this.isOpen) this.close(); else this.open(); }
 
   private chips(labels: string[], start: number, pick: (i: number) => void): HTMLElement {

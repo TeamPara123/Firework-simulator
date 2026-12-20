@@ -1,4 +1,5 @@
-import { type Fireworks, lightStrength } from '../fireworks';
+import type { Fireworks } from '../fireworks';
+import { shownLight, strobeRate } from './calm';
 import { FLAG_CHANGE, FLAG_FLICKER, FLAG_STAR, FLAG_STROBE, changedHue } from '../particles';
 import { hasWater, type Scene, type SceneChoice } from './scene';
 import { HUE_STEPS, starLook } from './starColour';
@@ -99,8 +100,8 @@ export class SkyRenderer {
       const f = p.flags[i];
       if ((f & FLAG_FLICKER) && Math.random() < 0.35) continue;
       const frac = p.life[i] / p.maxLife[i];
-      // Strobe: each star blinks about 7 times a second, out of step with its neighbours.
-      if ((f & FLAG_STROBE) && frac < 0.85 && ((p.maxLife[i] - p.life[i]) * 7 + i * 0.37) % 1 < 0.55) continue;
+      // Strobe: each star blinks about 7 times a second (2 with fewer flashes), out of step with its neighbours.
+      if ((f & FLAG_STROBE) && frac < 0.85 && ((p.maxLife[i] - p.life[i]) * strobeRate() + i * 0.37) % 1 < 0.55) continue;
       const hue = (f & FLAG_CHANGE) && frac < 0.5 ? changedHue(p.hue[i]) : p.hue[i];
       const look = starLook(hue, frac, (f & FLAG_STAR) !== 0);
       if (look.alpha <= 0.01) continue;
@@ -130,7 +131,7 @@ export class SkyRenderer {
       c.globalCompositeOperation = 'lighter';
       const k = time === 'night' ? 0.3 : 0.16;
       for (const l of fw.lights) {
-        const st = lightStrength(l);
+        const st = shownLight(l);
         this.glow(c, l.x * u, l.y * u, l.r * u * 1.4, 1, l.hue, Math.min(1, st) * k);
         // A salute is brighter than the glow can show: its excess washes over a much wider part of the sky.
         if (st > 1) this.glow(c, l.x * u, l.y * u, l.r * u * 3.5, 1, l.hue, Math.min(1, (st - 1) * 0.6) * k * 1.6);
@@ -194,7 +195,7 @@ export class SkyRenderer {
       if (time === 'day') continue;
       let lit = 0, hue = 0, best = 0;
       for (const l of fw.lights) {
-        const dx = l.x - p.x, dy = l.y - p.y, s = lightStrength(l) * Math.exp(-(dx * dx + dy * dy) / (l.r * l.r));
+        const dx = l.x - p.x, dy = l.y - p.y, s = shownLight(l) * Math.exp(-(dx * dx + dy * dy) / (l.r * l.r));
         lit += s; if (s > best) { best = s; hue = l.hue; }
       }
       if (lit < 0.02) continue;
@@ -237,7 +238,7 @@ export class SkyRenderer {
     // The soft glow and the light of the bursts, mirrored and flattened.
     c.globalAlpha = 0.35; c.translate(0, HZ * (1 + K)); c.scale(1, -K); c.drawImage(this.bloom[0], 0, 0, W, HZ);
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.globalAlpha = 1;
-    for (const l of fw.lights) this.glow(c, l.x * u, HZ + (HZ - l.y * u) * K, l.r * u * 1.2, 0.3, l.hue, Math.min(1, lightStrength(l)) * 0.18);
+    for (const l of fw.lights) this.glow(c, l.x * u, HZ + (HZ - l.y * u) * K, l.r * u * 1.2, 0.3, l.hue, Math.min(1, shownLight(l)) * 0.18);
     c.restore();
   }
 
@@ -248,7 +249,7 @@ export class SkyRenderer {
     x.globalCompositeOperation = 'lighter';
     let total = 0;
     for (const l of fw.lights) {
-      const s = Math.min(1, lightStrength(l)); total += s;
+      const s = Math.min(1, shownLight(l)); total += s;
       this.glow(x, l.x * u, l.y * u, l.r * u * 2.4, 1, l.hue, s * 0.5);
     }
     if (total < 0.02) return;

@@ -40,12 +40,25 @@ export class ShowsDialog {
       h('header', {}, h('h2', {}, nl.shows.title), close),
       h('div', { class: 'chips' }, create, imp, file),
       this.list, this.empty);
-    addEventListener('keydown', e => { if (e.key === 'Escape') this.close(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && this.isOpen) this.close(); });
   }
 
+  /** Where the focus was before the list opened, to return it there. */
+  private returnFocus: HTMLElement | null = null;
+
   get isOpen(): boolean { return !this.el.hidden; }
-  async open(): Promise<void> { await this.render(); this.el.hidden = false; }
-  close(): void { this.el.hidden = true; }
+  async open(): Promise<void> {
+    this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    await this.render(); this.el.hidden = false;
+    this.el.querySelector<HTMLElement>('.show-list button, .chips button')?.focus();
+  }
+  close(): void {
+    if (this.el.hidden) return;
+    const hadFocus = this.el.contains(document.activeElement);
+    this.el.hidden = true;
+    if (hadFocus && this.returnFocus?.isConnected) this.returnFocus.focus();
+    this.returnFocus = null;
+  }
 
   private async render(): Promise<void> {
     let shows: Show[] = [];

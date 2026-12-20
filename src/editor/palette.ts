@@ -1,5 +1,5 @@
 import { nl } from '../i18n/nl';
-import { drawEffectIcon } from '../engine/preview';
+import { drawEffectIcon, previewOnHover } from '../engine/preview';
 import { AIR_EFFECTS, COLOR_HUES, COLOR_IDS, GROUND_EFFECTS, SIZE_IDS, shapeAfterSwitch, type EffectId } from '../engine/shells';
 import { h, pressOnly } from '../ui/dom';
 import type { Brush, EditorState } from './state';
@@ -31,6 +31,7 @@ export class Palette {
       for (const id of ids) {
         const b = h('button', { class: 'pal-effect', draggable: 'true' }, h('canvas'), h('span', {}, nl.effects[id]));
         b.addEventListener('click', () => { this.pick(id); });
+        previewOnHover(b, b.querySelector('canvas')!, () => id, () => state.brush.color);
         b.addEventListener('dragstart', e => {
           this.pick(id);
           e.dataTransfer!.setData(DRAG_TYPE, JSON.stringify(state.brush));

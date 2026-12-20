@@ -5,6 +5,7 @@ import { FixedStepper } from './engine/physics';
 import { AIR_EFFECTS, COLOR_IDS, SIZE_IDS, kindOf, shapeOf } from './engine/shells';
 import { Scene, loadScene, saveScene } from './engine/render/scene';
 import { SkyRenderer } from './engine/render/sky';
+import { calm, loadCalm, saveCalm } from './engine/render/calm';
 import { clampTarget, makeViewport, worldWidth, type Viewport } from './engine/world';
 import { Mixer, loadMix, saveMix } from './audio/mixer';
 import { HoldToFire, loadHoldInterval, saveHoldInterval } from './ui/hold';
@@ -217,10 +218,12 @@ const playbar = new Playbar({
 const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow() });
 const playback = new PlaybackBar(player, stopShow);
 let holdMs = loadHoldInterval();
-const settings = new SettingsPanel(sceneChoice, mix, holdMs, {
+calm.on = loadCalm();
+const settings = new SettingsPanel(sceneChoice, mix, holdMs, calm.on, {
   sceneChanged(c) { saveScene(c); scene.build(viewport, c); mixer?.setPlace(c.place); },
   mixChanged(m) { saveMix(m); mixer?.apply(m); },
   holdIntervalChanged(ms) { holdMs = ms; saveHoldInterval(ms); },
+  calmChanged(on) { calm.on = on; saveCalm(on); },
 });
 const tip = h('div', { class: 'tip' }, nl.tip);
 document.getElementById('app')!.append(
