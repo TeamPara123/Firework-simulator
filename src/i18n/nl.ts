@@ -19,9 +19,10 @@ export const nl = {
   actions: {
     salvo: 'Salvo', finale: 'Finale', auto: 'Auto-show',
     pause: 'Pauze', resume: 'Verder', settings: 'Instellingen',
+    hideBar: 'Werkbalk verbergen', showBar: 'Werkbalk tonen', bar: 'Werkbalk',
   },
   keys: {
-    salvo: 'X', finale: 'F', pause: 'P', settings: 'S',
+    salvo: 'X', finale: 'F', pause: 'P', settings: 'S', bar: 'H',
   },
 
   settings: {

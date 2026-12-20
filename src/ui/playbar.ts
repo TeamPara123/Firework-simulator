@@ -13,7 +13,11 @@ export interface PlaybarActions {
   setPaused(on: boolean): void;
   toggleSettings(): void;
   openShows(): void;
+  /** The bar was folded away or brought back. */
+  hiddenChanged?(hidden: boolean): void;
 }
+
+const HIDDEN_KEY = 'vuurwerk-balk-verborgen';
 
 /**
  * The bar at the bottom of the play mode: effect (with a picture of each), colour, size,
@@ -21,6 +25,9 @@ export interface PlaybarActions {
  */
 export class Playbar {
   readonly el: HTMLElement;
+  /** Shown instead of the bar while it is folded away: brings it back. */
+  readonly handle: HTMLButtonElement;
+  private hiddenOn = false;
   readonly choice: ShellOptions = { effect: 'peony', color: 'auto', size: 'M' };
   private readonly effectButtons: HTMLButtonElement[] = [];
   private readonly colorButtons: HTMLButtonElement[] = [];
@@ -75,13 +82,21 @@ export class Playbar {
     // "Show maken" lives in the shows list (and on E), so the bar stays one row on a laptop.
     const shows = h('button', { class: 'btn' }, nl.shows.button);
     shows.addEventListener('click', () => actions.openShows());
+    const fold = h('button', { class: 'bar-fold', 'aria-label': nl.actions.hideBar, title: `${nl.actions.hideBar} (${nl.keys.bar})` }, '⌄');
+    fold.addEventListener('click', () => this.setHidden(true));
+    this.handle = h('button', { class: 'bar-handle', 'aria-label': nl.actions.showBar, title: `${nl.actions.showBar} (${nl.keys.bar})`, hidden: true },
+      '⌃', h('span', {}, nl.actions.bar));
+    this.handle.addEventListener('click', () => this.setHidden(false));
 
     this.el = h('div', { class: 'bar' },
       effects, h('span', { class: 'sep' }), colors, h('span', { class: 'sep' }), sizes, h('span', { class: 'sep' }),
       h('div', { class: 'group' }, salvo, finale, this.autoButton), h('span', { class: 'sep' }),
-      h('div', { class: 'group' }, shows, this.pauseButton, this.settingsButton));
+      h('div', { class: 'group' }, shows, this.pauseButton, this.settingsButton), fold);   // the fold tab sits on the bar's edge, not in the row
     document.body.append(label);
     this.sync();
+    let stored = false;
+    try { stored = localStorage.getItem(HIDDEN_KEY) === '1'; } catch { /* private mode */ }
+    if (stored) this.setHidden(true, false);
   }
 
   /** Draws the effect pictures; call after the bar is in the document (the canvases need a size). */
@@ -106,7 +121,20 @@ export class Playbar {
     this.pauseButton.textContent = on ? '▶' : '⏸';
     this.pauseButton.setAttribute('aria-label', on ? nl.actions.resume : nl.actions.pause);
   }
-  toggleHidden(): void { this.el.classList.toggle('hidden-bar'); }
+  get isHidden(): boolean { return this.hiddenOn; }
+  toggleHidden(): void { this.setHidden(!this.hiddenOn); }
+  /** Folds the bar away (only a small handle stays) for an unobstructed sky, or brings it back. */
+  setHidden(on: boolean, remember = true): void {
+    this.hiddenOn = on;
+    this.el.classList.toggle('hidden-bar', on);
+    this.el.inert = on;   // no tabbing into a bar you can't see
+    this.handle.hidden = !on;
+    document.body.classList.toggle('bar-folded', on);
+    if (!remember) return;   // restoring at start-up: nothing else exists yet
+    try { localStorage.setItem(HIDDEN_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+    this.actions.hiddenChanged?.(on);
+    if (!on) requestAnimationFrame(() => this.drawIcons());
+  }
 
   private sync(): void {
     pressOnly(this.effectButtons, EFFECT_IDS.indexOf(this.choice.effect));

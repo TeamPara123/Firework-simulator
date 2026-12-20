@@ -200,6 +200,7 @@ const playbar = new Playbar({
   salvo, finale, setAutoShow, setPaused,
   toggleSettings: () => settings.toggle(),
   openShows: () => void showsDialog.open(),
+  hiddenChanged: hidden => { if (hidden) settings.close(); },
 });
 const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow() });
 const playback = new PlaybackBar(player, stopShow);
@@ -209,7 +210,7 @@ const settings = new SettingsPanel(sceneChoice, mix, {
 });
 const tip = h('div', { class: 'tip' }, nl.tip);
 document.getElementById('app')!.append(
-  canvas, h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}logo.png`, alt: nl.logoAlt }), tip, playbar.el, settings.el, showsDialog.el, playback.el,
+  canvas, h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}logo.png`, alt: nl.logoAlt }), tip, playbar.el, playbar.handle, settings.el, showsDialog.el, playback.el,
 );
 
 canvas.addEventListener('pointerdown', e => {

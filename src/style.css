@@ -52,6 +52,25 @@ select.input option { background: var(--panel-solid); }
   transition: opacity .25s, transform .25s;
 }
 .bar.hidden-bar { opacity: 0; pointer-events: none; transform: translate(-50%, 20px); }
+/* Tab on the top edge of the bar that folds it away; takes no room in the row. */
+.bar-fold {
+  position: absolute; top: -13px; right: 18px; width: 34px; height: 18px; padding: 0;
+  display: grid; place-items: center; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel); color: var(--muted); font: inherit; font-size: 12px; line-height: 1; cursor: pointer;
+}
+.bar-fold:hover, .bar-fold:focus-visible { color: var(--text); border-color: var(--accent); }
+/* Folded bar: only a small, faint handle stays, so the whole sky is free. */
+.bar-handle {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 3;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; min-height: 28px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--muted);
+  font: inherit; font-size: 12px; cursor: pointer; opacity: .4; transition: opacity .2s;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.bar-handle:hover, .bar-handle:focus-visible { opacity: 1; color: var(--text, #fff); }
+.bar-handle[hidden] { display: none; }
+body.bar-folded .tip { opacity: 0; }
 .sep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 2px; }
 .group { display: flex; gap: 4px; align-items: center; }
 
@@ -141,8 +160,8 @@ select.input option { background: var(--panel-solid); }
   border: 1px solid var(--line); background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
 .topbar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 10px var(--danger); }
-body.show-playing .bar, body.show-playing .tip,
-body.editing .bar, body.editing .tip { display: none; }
+body.show-playing .bar, body.show-playing .tip, body.show-playing .bar-handle,
+body.editing .bar, body.editing .tip, body.editing .bar-handle { display: none; }
 body.show-playing #sky { cursor: default; }
 
 /* ---- Editor ---- */
