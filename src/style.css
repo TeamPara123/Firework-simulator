@@ -261,6 +261,16 @@ body.recording #sky { cursor: cell; box-shadow: inset 0 0 0 3px var(--danger); }
 
 /* ---- Music popup (a native <dialog>: undo its own margins and colours) ---- */
 dialog.drawer { margin: 0; color: inherit; }
+/* .drawer's display: grid would otherwise beat the browser's own hiding of a closed dialog. */
+dialog.drawer:not([open]) { display: none; }
 dialog.drawer::backdrop { background: rgba(4, 6, 18, 0.55); }
 .show-list li.chosen { border-color: var(--accent); }
-.music-pick { width: 100%; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-pick { width: 100%; max-width: 100%; justify-content: flex-start; overflow: hidden; }
+.music-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Grid and flex items grow to fit their text unless told otherwise: then a long name would widen the popup. */
+.music-dialog, .music-dialog .show-list { grid-template-columns: minmax(0, 1fr); }
+.music-dialog li { flex-wrap: nowrap; }
+.music-dialog .song-name { flex: 1 1 auto; min-width: 0; }
+.music-dialog .song-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-dialog .chips { flex-wrap: nowrap; flex-shrink: 0; }
+.toast.in-popup { position: static; transform: none; justify-self: center; }

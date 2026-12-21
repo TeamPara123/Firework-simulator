@@ -33,12 +33,24 @@ export class MusicDialog {
       h('div', { class: 'chips' }, add, this.file),
       h('small', { class: 'text-muted' }, nl.music.hint));
     // A click on the dimmed backdrop (outside the box) closes it too.
-    this.el.addEventListener('click', e => { if (e.target === this.el) this.close(); });
+    this.el.addEventListener('cancel', e => { e.preventDefault(); this.close(); });   // Escape: through close() too
+    this.el.addEventListener('click', e => {
+      if (e.target !== this.el) return;   // on something inside the box
+      const r = this.el.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) this.close();   // the dialog's own padding counts as inside: only the backdrop closes it
+    });
   }
 
   get isOpen(): boolean { return this.el.open; }
   async open(): Promise<void> { await this.render(); if (!this.el.open) this.el.showModal(); }
-  close(): void { if (this.el.open) this.el.close(); }
+  close(): void {
+    if (!this.el.open) return;
+    this.el.close();
+    // A message still showing in the popup moves back onto the page.
+    const t = this.el.querySelector('.toast');
+    if (t) { t.classList.remove('in-popup'); document.body.append(t); }
+  }
 
   /** Redraws the list (after a song was chosen, added or removed). */
   async render(): Promise<void> {
@@ -53,8 +65,8 @@ export class MusicDialog {
   private row(name: string, meta: string, chosen: boolean, choose: () => void, ...extra: HTMLElement[]): HTMLElement {
     const pick = h('button', { class: chosen ? 'btn' : 'btn primary', 'aria-pressed': String(chosen) }, chosen ? nl.music.chosen : nl.music.choose);
     pick.disabled = chosen;
-    pick.addEventListener('click', choose);
-    return h('li', { class: chosen ? 'chosen' : '' }, h('div', {}, h('b', {}, name), h('small', {}, meta)), h('div', { class: 'chips' }, pick, ...extra));
+    pick.addEventListener('click', () => { this.close(); choose(); });   // closed first: its message shows on the page
+    return h('li', { class: chosen ? 'chosen' : '' }, h('div', { class: 'song-name' }, h('b', { title: name }, name), h('small', {}, meta)), h('div', { class: 'chips' }, pick, ...extra));
   }
 
   private songRow(s: StoredSong, chosen: boolean, otherShows: number): HTMLElement {

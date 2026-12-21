@@ -90,6 +90,7 @@ export const nl = {
     unused: 'In geen enkele show',
     sure: (shows: number) => (shows === 0 ? 'Zeker weten?' : shows === 1 ? 'Zeker? 1 show verliest zijn muziek' : `Zeker? ${shows} shows verliezen hun muziek`),
     hint: 'Liedjes blijven enkel op dit apparaat bewaard.',
+    failed: (names: string[]) => `${names.length === 1 ? `"${names[0]}" is` : `${names.length} bestanden zijn`} geen muziek die hier kan spelen en ${names.length === 1 ? 'werd' : 'werden'} niet toegevoegd`,
   },
   positions: ['Links', 'Midden-links', 'Midden', 'Midden-rechts', 'Rechts'],
 
@@ -128,6 +129,7 @@ export const nl = {
     track: 'Lanceerplek',
     time: 'Knal op (s)',
     height: 'Hoogte',
+    heightValue: (v: number) => `${Math.round(v * 100)}% van de lucht`,
     angle: 'Hoek',
     angleValue: (deg: number) => (deg === 0 ? 'recht omhoog' : `${Math.abs(deg)}° naar ${deg < 0 ? 'links' : 'rechts'}`),
     count: 'Aantal schoten',

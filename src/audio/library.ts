@@ -12,12 +12,26 @@ export class SongLibrary {
 
   /** Stores audio files; returns the stored songs (files the browser can't keep are skipped). */
   async add(files: File[]): Promise<StoredSong[]> {
-    const added: StoredSong[] = [];
+    const added: StoredSong[] = [], known = await listSongs().catch(() => [] as StoredSong[]);
     for (const f of files) {
-      const s = { id: newId(), name: f.name.replace(/\.[^.]+$/, ''), blob: f };
-      try { await saveSong(s); added.push(s); } catch { /* storage full or unavailable */ }
+      const name = f.name.replace(/\.[^.]+$/, '');
+      // The same file again (same name and size) is the song already here, not a second copy.
+      const same = known.find(k => k.name === name && k.blob.size === f.size);
+      if (same) { added.push(same); continue; }
+      const s = { id: newId(), name, blob: f };
+      try { await saveSong(s); added.push(s); known.push(s); } catch { /* storage full or unavailable */ }
     }
     return added;
+  }
+
+  /** Keeps the songs that can be played and removes the rest again; returns both. */
+  async check(songs: StoredSong[]): Promise<{ ok: StoredSong[]; failed: StoredSong[] }> {
+    const ok: StoredSong[] = [], failed: StoredSong[] = [];
+    for (const s of songs) {
+      try { if (await this.load(s.id)) ok.push(s); else failed.push(s); }
+      catch { failed.push(s); await this.remove(s.id).catch(() => {}); }
+    }
+    return { ok, failed };
   }
 
   /** The decoded song, or null when it is no longer on this device. Throws when the audio can't be decoded. */

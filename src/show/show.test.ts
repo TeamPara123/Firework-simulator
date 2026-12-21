@@ -221,7 +221,7 @@ describe('tilt', () => {
     raw.cues[0].target.x = 0.7;   // to the right of it
     expect(parseShow(raw).cues[0].angle).toBeGreaterThan(0);
     expect(angleTowards(0.5, 0.3, 0.5, 2)).toBeLessThan(0);
-    expect(angleTowards(0.5, 1, 0.9, 2)).toBe(40);   // never steeper than the limit
+    expect(angleTowards(0.5, 1, 0.9, 2)).toBe(70);   // never steeper than the limit
   });
 });
 

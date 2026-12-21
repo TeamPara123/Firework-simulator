@@ -94,7 +94,8 @@ export class Inspector {
     const time = this.number(nl.editor.time, 0, 3600, 0.01, c => c.t / 1000, (c, v, d) => {
       c.t = n > 1 ? Math.round(c.t + d * 1000) : Math.max(earliestBang(c), Math.round(v * 1000));
     }, 'time', d => Math.max(d, Math.min(0, maxBackShift(this.state.selectedCues)) / 1000));   // a group moves together, never before 0:00
-    const height = this.slider(nl.editor.height, 0.05, 0.85, 0.01, c => 1 - c.target.y - 0.1, (c, v) => { c.target.y = Math.min(0.85, Math.max(0.05, 0.9 - v)); c.t = Math.max(c.t, earliestBang(c)); }, 'y');
+    // From just above the horizon up to the top edge of the sky.
+    const height = this.slider(nl.editor.height, 0.05, 1, 0.01, c => 1 - c.target.y, (c, v) => { c.target.y = Math.min(0.95, Math.max(0, 1 - v)); c.t = Math.max(c.t, earliestBang(c)); }, 'y', nl.editor.heightValue);
     const angle = this.angleField();
     const count = this.number(nl.editor.count, 1, 50, 1, c => c.count, (c, v) => { c.count = Math.round(v); }, 'count');
     const interval = this.number(nl.editor.interval, 30, 2000, 10, c => c.intervalMs, (c, v) => { c.intervalMs = Math.round(v); }, 'interval');
@@ -155,7 +156,8 @@ export class Inspector {
     const fanArea = make('path', { class: 'fan' }), dir = make('line', { x1: '0', y1: '0', class: 'dir' });
     const burst = make('circle', { r: '3.5', class: 'burst' });
     make('circle', { cx: '0', cy: '0', r: '2.5', class: 'spot' });
-    const point = (deg: number, r: number) => [Math.sin((deg * Math.PI) / 180) * r, -Math.cos((deg * Math.PI) / 180) * r];
+    // A fan around a steep tilt can reach past the horizontal: the picture stops at the ground.
+    const point = (deg: number, r: number) => { const a = (Math.max(-90, Math.min(90, deg)) * Math.PI) / 180; return [Math.sin(a) * r, -Math.cos(a) * r]; };
 
     const value = h('span', { class: 'text-muted' });
     const input = h('input', { type: 'range', min: -MAX_ANGLE, max: MAX_ANGLE, step: 1 });
@@ -181,12 +183,14 @@ export class Inspector {
   }
 
   private slider(label: string, min: number, max: number, step: number, get: (c: Cue) => number,
-    set: (c: Cue, v: number) => void, key: string): HTMLElement {
+    set: (c: Cue, v: number) => void, key: string, format?: (v: number) => string): HTMLElement {
     const input = h('input', { type: 'range', min, max, step });
-    input.addEventListener('input', () => this.edit(key, c => set(c, Number(input.value))));
+    const value = h('span', { class: 'text-muted' });
+    const show = () => { if (format) value.textContent = format(Number(input.value)); };
+    input.addEventListener('input', () => { show(); this.edit(key, c => set(c, Number(input.value))); });
     input.addEventListener('change', () => this.tryAll());
-    this.refreshers.push(() => { const f = this.first(); if (f && document.activeElement !== input) input.value = String(get(f)); });
-    return h('label', { class: 'field' }, h('span', {}, label), input);
+    this.refreshers.push(() => { const f = this.first(); if (f && document.activeElement !== input) input.value = String(get(f)); show(); });
+    return h('label', { class: 'field' }, h('span', { class: 'field-head' }, h('span', {}, label), value), input);
   }
 
   private buildShow(): void {
@@ -198,9 +202,10 @@ export class Inspector {
     this.refreshers.push(() => { if (document.activeElement !== name) name.value = s.show.name; });
 
     // The song is picked, added and removed in a popup: here only what is chosen, as a button that opens it.
-    const music = h('button', { class: 'btn music-pick', 'aria-haspopup': 'dialog', title: nl.editor.pickMusic });
+    const label = h('span');
+    const music = h('button', { class: 'btn music-pick', 'aria-haspopup': 'dialog', title: nl.editor.pickMusic }, label);
     music.addEventListener('click', () => this.hooks.openMusic());
-    this.refreshers.push(() => { music.textContent = `♪ ${s.show.music?.songName ?? nl.editor.noMusic}`; });
+    this.refreshers.push(() => { label.textContent = `♪ ${s.show.music?.songName ?? nl.editor.noMusic}`; });
 
     const bpm = h('input', { class: 'input', type: 'number', min: 30, max: 300, step: 0.1 });
     bpm.addEventListener('change', () => {

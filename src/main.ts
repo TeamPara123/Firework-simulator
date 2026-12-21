@@ -175,7 +175,11 @@ async function editShow(show: Show): Promise<void> {
         player.load(ed.state.show, song);
       } catch { toast(nl.editor.songFailed); }
     },
-    addSongs: files => library.add(files),
+    addSongs: async files => {
+      const { ok, failed } = await library.check(await library.add(files));
+      if (failed.length) toast(nl.music.failed(failed.map(s => s.name)));
+      return ok;
+    },
     removeSong: id => library.remove(id),
     songUses: async showId => {
       const uses = new Map<string, number>();

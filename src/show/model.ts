@@ -60,7 +60,7 @@ export interface Cue {
 
 export const DEFAULT_INTERVAL = 150;
 /** Steepest tilt a block can have, either way. */
-export const MAX_ANGLE = 40;
+export const MAX_ANGLE = 70;
 /** Sky width (in sky heights) used to turn v1-style burst spots into angles: about a laptop screen. */
 const REFERENCE_SKY_WIDTH = 2.2;
 

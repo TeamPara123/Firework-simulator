@@ -22,7 +22,11 @@ export function pressOnly(buttons: HTMLElement[], index: number): void {
 let toastTimer = 0;
 export function toast(text: string): void {
   let el = document.querySelector<HTMLElement>('.toast');
-  if (!el) { el = h('div', { class: 'toast', role: 'status' }); document.body.append(el); }
+  if (!el) el = h('div', { class: 'toast', role: 'status' });
+  // An open popup covers everything else (and dims it): then the message shows inside the popup.
+  const popup = document.querySelector('dialog[open]');
+  (popup ?? document.body).append(el);
+  el.classList.toggle('in-popup', Boolean(popup));
   el.textContent = text; el.hidden = false;
   clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { el!.hidden = true; }, 2800);
 }
