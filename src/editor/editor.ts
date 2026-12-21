@@ -23,6 +23,8 @@ export interface EditorHooks {
   /** How many shows other than this one use each song. */
   songUses(showId: string): Promise<Map<string, number>>;
   close(): void;
+  /** Makes an MP4 of the show. */
+  video(show: Show): void;
 }
 
 let recordings = 0;
@@ -100,7 +102,8 @@ export class Editor {
       btn('−', nl.editor.zoomOut, () => this.timeline.zoom(1 / 1.5)), btn('+', nl.editor.zoomIn, () => this.timeline.zoom(1.5)),
       h('label', { class: 'group small' }, nl.editor.snap, snap),
       h('span', { class: 'sep' }), this.undoButton, this.redoButton,
-      h('span', { class: 'grow' }), done);
+      h('span', { class: 'grow' }),
+      btn(`🎬 ${nl.video.button}`, nl.video.make, () => hooks.video(this.state.show), 'btn'), done);
 
     this.el = h('section', { class: 'editor', 'aria-label': nl.editor.open },
       toolbar, h('div', { class: 'ed-body' }, this.palette.el, h('div', { class: 'ed-main' }, this.timeline.el), this.inspector.el),
@@ -182,7 +185,8 @@ export class Editor {
   // ---- Keyboard ----
   private key(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
-    if (this.music.isOpen) return;   // the popup has the keyboard (Escape closes it)
+    // A popup has the keyboard (Escape closes it): the music picker, or the video being made.
+    if (this.music.isOpen || document.querySelector('dialog.video-dialog[open]')) return;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) {
       if (e.key === 'Escape') t.blur();
       return;

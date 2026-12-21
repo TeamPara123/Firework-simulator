@@ -8,6 +8,8 @@ export interface ShowsHooks {
   play(show: Show): void;
   edit(show: Show): void;
   create(): void;
+  /** Makes an MP4 of the show. */
+  video(show: Show): void;
 }
 
 /** The list of saved shows: play, edit, export, delete, import or start a new one. */
@@ -77,6 +79,8 @@ export class ShowsDialog {
     edit.addEventListener('click', () => { this.close(); this.hooks.edit(s); });
     const exp = h('button', { class: 'btn' }, nl.shows.export);
     exp.addEventListener('click', () => exportShow(s));
+    const video = h('button', { class: 'btn', title: nl.video.make }, nl.video.button);
+    video.addEventListener('click', () => { this.close(); this.hooks.video(s); });
     const del = h('button', { class: 'btn danger' }, nl.shows.delete);
     let armed = 0;
     del.addEventListener('click', async () => {
@@ -89,6 +93,6 @@ export class ShowsDialog {
       await deleteShow(s.id);
       await this.render();
     });
-    return h('li', {}, h('div', {}, h('b', {}, s.name), h('small', {}, meta)), h('div', { class: 'chips' }, play, edit, exp, del));
+    return h('li', {}, h('div', {}, h('b', {}, s.name), h('small', {}, meta)), h('div', { class: 'chips' }, play, edit, exp, video, del));
   }
 }

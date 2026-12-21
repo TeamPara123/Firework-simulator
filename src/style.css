@@ -274,3 +274,8 @@ dialog.drawer::backdrop { background: rgba(4, 6, 18, 0.55); }
 .music-dialog .song-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-dialog .chips { flex-wrap: nowrap; flex-shrink: 0; }
 .toast.in-popup { position: static; transform: none; justify-self: center; }
+
+/* Video export popup */
+.video-dialog progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.video-dialog b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-dialog .chips { justify-content: flex-end; }

@@ -92,6 +92,21 @@ export const nl = {
     hint: 'Liedjes blijven enkel op dit apparaat bewaard.',
     failed: (names: string[]) => `${names.length === 1 ? `"${names[0]}" is` : `${names.length} bestanden zijn`} geen muziek die hier kan spelen en ${names.length === 1 ? 'werd' : 'werden'} niet toegevoegd`,
   },
+  video: {
+    button: 'Video',
+    make: 'Maak een filmpje (MP4) van de show',
+    title: 'Video maken',
+    hint: 'Full HD, 60 beelden per seconde, met geluid. Laat dit tabblad open tot het klaar is.',
+    starting: 'even geduld…',
+    leftSec: (s: number) => `nog ±${s} s`,
+    leftMin: (m: number) => `nog ±${m} min`,
+    cancel: 'Annuleren',
+    cancelled: 'Video geannuleerd',
+    done: 'Video klaar: kijk bij je downloads',
+    doneSilent: 'Video klaar (zonder geluid: je browser kan hier geen geluid in steken)',
+    unsupported: 'Je browser kan geen video maken. Probeer Chrome, Edge of Safari.',
+    failed: 'De video maken is mislukt',
+  },
   positions: ['Links', 'Midden-links', 'Midden', 'Midden-rechts', 'Rechts'],
 
   editor: {

@@ -17,11 +17,14 @@ import { cueShots, type Shot } from './engine/scheduler';
 import { Editor } from './editor/editor';
 import { newShow, type Cue, type Show } from './show/model';
 import { ShowPlayer } from './show/player';
+import { launchShot } from './show/shot';
 import { listShows } from './show/store';
 import { Playbar } from './ui/playbar';
 import { PlaybackBar } from './ui/playback';
 import { SettingsPanel } from './ui/settings';
 import { ShowsDialog } from './ui/shows';
+import { VideoDialog } from './ui/export-dialog';
+import { exportVideo } from './export/video';
 import { h, toast } from './ui/dom';
 import { rnd } from './util/random';
 
@@ -98,12 +101,7 @@ function setPaused(on: boolean): void {
 
 // ---- Shows ----
 /** Launches one programmed shot; positions in a show are fractions of the screen, so it looks the same anywhere. */
-function fireShot(shot: Shot, lateSec: number): void {
-  const W = worldWidth(viewport), ty = shot.target.y;
-  const t = clampTarget(viewport, shot.from * W + Math.tan((shot.angle * Math.PI) / 180) * (1 - ty), ty);
-  fireworks.launch(t.x, t.y, { effect: shot.cue.effect, color: shot.cue.color, size: shot.cue.size }, W / 2,
-    { from: shot.from * W, late: lateSec, seed: shot.seed, duration: shot.cue.intervalMs / 1000 });
-}
+function fireShot(shot: Shot, lateSec: number): void { launchShot(fireworks, viewport, shot, lateSec); }
 
 /** Plays one block in the sky now, from its own launch spot ("try it"). */
 function previewCue(cue: Cue): void {
@@ -187,6 +185,7 @@ async function editShow(show: Show): Promise<void> {
       return uses;
     },
     close: () => void closeEditor(),
+    video: makeVideo,
   });
   const ed = editor;
   document.body.classList.add('editing');
@@ -226,7 +225,18 @@ const playbar = new Playbar({
   openShows: () => void showsDialog.open(),
   hiddenChanged: hidden => { if (hidden) settings.close(); },
 });
-const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow() });
+// ---- Video ----
+const videoDialog = new VideoDialog(async (show, progress, signal) => {
+  ensureAudio();   // the song is decoded on the audio context
+  // A copy: the show may not change between the sound and the picture, which are made one after the other.
+  return exportVideo({ show: structuredClone(show), song: await loadSong(show), scene: structuredClone(sceneChoice), mix: structuredClone(mix) }, progress, signal);
+});
+function makeVideo(show: Show): void {
+  if (player.isPlaying) player.pause();   // the export is made on its own; the screen needn't compete for time
+  void videoDialog.start(show);
+}
+
+const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow(), video: makeVideo });
 const playback = new PlaybackBar(player, stopShow);
 let holdMs = loadHoldInterval();
 calm.on = loadCalm();
@@ -238,7 +248,7 @@ const settings = new SettingsPanel(sceneChoice, mix, holdMs, calm.on, {
 });
 const tip = h('div', { class: 'tip' }, nl.tip);
 document.getElementById('app')!.append(
-  canvas, h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}logo.png`, alt: nl.logoAlt }), tip, playbar.el, playbar.handle, settings.el, showsDialog.el, playback.el,
+  canvas, h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}logo.png`, alt: nl.logoAlt }), tip, playbar.el, playbar.handle, settings.el, showsDialog.el, videoDialog.el, playback.el,
 );
 
 canvas.addEventListener('pointerdown', e => {
@@ -261,7 +271,7 @@ const holding = new HoldToFire(canvas, () => holdMs, (cx, cy) => {
 });
 
 addEventListener('keydown', e => {
-  if (mode === 'edit' || showsDialog.isOpen) return;   // the editor has its own keys
+  if (mode === 'edit' || showsDialog.isOpen || videoDialog.busy) return;   // the editor has its own keys
   if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
   // In the open effect picker, Space and Enter choose the focused effect instead of firing.
   if (playbar.pickerOpen && (e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLButtonElement) return;
