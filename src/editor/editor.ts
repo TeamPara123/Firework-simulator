@@ -6,6 +6,7 @@ import type { StoredSong } from '../show/store';
 import { h, toast } from '../ui/dom';
 import { formatPrecise } from '../ui/time';
 import { Inspector } from './inspector';
+import { MusicDialog } from './music-dialog';
 import { Palette } from './palette';
 import { EditorState, type SnapMode } from './state';
 import { Timeline } from './timeline';
@@ -18,6 +19,9 @@ export interface EditorHooks {
   /** Loads the show's song (or none) into the player. */
   chooseSong(show: Show, id: string | null): Promise<void>;
   addSongs(files: File[]): Promise<StoredSong[]>;
+  removeSong(id: string): Promise<void>;
+  /** How many shows other than this one use each song. */
+  songUses(showId: string): Promise<Map<string, number>>;
   close(): void;
 }
 
@@ -40,6 +44,7 @@ export class Editor {
   private readonly time = h('span', { class: 'mono ed-time' });
   private recordKey = '';
   private readonly onKey = (e: KeyboardEvent) => this.key(e);
+  private readonly music: MusicDialog;
 
   constructor(show: Show, private readonly hooks: EditorHooks) {
     const player = hooks.player;
@@ -54,13 +59,23 @@ export class Editor {
     this.palette = new Palette(this.state);
     this.inspector = new Inspector(this.state, {
       preview: cue => hooks.preview(cue),
-      songs: () => hooks.songs(),
-      chooseSong: id => void this.chooseSong(id),
-      addSongs: files => void hooks.addSongs(files).then(added => {
-        this.inspector.rebuild();
-        if (added[0]) void this.chooseSong(added[0].id);
-      }),
+      openMusic: () => void this.music.open(),
       detectedBpm: () => player.song?.bpm ?? null,
+    });
+
+    this.music = new MusicDialog({
+      songs: () => hooks.songs(),
+      uses: () => hooks.songUses(this.state.show.id),
+      current: () => this.state.show.music?.songId ?? null,
+      choose: id => void this.chooseSong(id),
+      add: files => void hooks.addSongs(files).then(async added => {
+        if (added[0]) await this.chooseSong(added[0].id);
+        else await this.music.render();
+      }),
+      remove: async id => {
+        await hooks.removeSong(id);
+        if (this.state.show.music?.songId === id) await this.chooseSong(null);
+      },
     });
 
     const btn = (label: string, title: string, fn: () => void, cls = 'btn icon') => {
@@ -89,7 +104,7 @@ export class Editor {
 
     this.el = h('section', { class: 'editor', 'aria-label': nl.editor.open },
       toolbar, h('div', { class: 'ed-body' }, this.palette.el, h('div', { class: 'ed-main' }, this.timeline.el), this.inspector.el),
-      h('p', { class: 'ed-narrow' }, nl.editor.narrow));
+      h('p', { class: 'ed-narrow' }, nl.editor.narrow), this.music.el);
     this.state.subscribe(() => this.sync());
   }
 
@@ -152,6 +167,7 @@ export class Editor {
     await this.hooks.chooseSong(this.state.show, id);
     this.inspector.rebuild();
     this.timeline.render();
+    if (this.music.isOpen) await this.music.render();
   }
 
   private sync(): void {
@@ -166,6 +182,7 @@ export class Editor {
   // ---- Keyboard ----
   private key(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
+    if (this.music.isOpen) return;   // the popup has the keyboard (Escape closes it)
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) {
       if (e.key === 'Escape') t.blur();
       return;

@@ -176,6 +176,12 @@ async function editShow(show: Show): Promise<void> {
       } catch { toast(nl.editor.songFailed); }
     },
     addSongs: files => library.add(files),
+    removeSong: id => library.remove(id),
+    songUses: async showId => {
+      const uses = new Map<string, number>();
+      for (const s of await listShows()) if (s.id !== showId && s.music) uses.set(s.music.songId, (uses.get(s.music.songId) ?? 0) + 1);
+      return uses;
+    },
     close: () => void closeEditor(),
   });
   const ed = editor;

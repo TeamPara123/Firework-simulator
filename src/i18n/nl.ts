@@ -79,6 +79,18 @@ export const nl = {
     storageFailed: 'Opslaan lukt niet op dit apparaat',
   },
   playback: { pause: 'Pauze', resume: 'Verder', stop: 'Stop' },
+  music: {
+    title: 'Muziek',
+    close: 'Klaar',
+    choose: 'Kiezen',
+    chosen: 'Gekozen',
+    none: 'De show speelt in stilte',
+    inThisShow: 'In deze show',
+    usedBy: (n: number) => (n === 1 ? 'Ook in 1 andere show' : `Ook in ${n} andere shows`),
+    unused: 'In geen enkele show',
+    sure: (shows: number) => (shows === 0 ? 'Zeker weten?' : shows === 1 ? 'Zeker? 1 show verliest zijn muziek' : `Zeker? ${shows} shows verliezen hun muziek`),
+    hint: 'Liedjes blijven enkel op dit apparaat bewaard.',
+  },
   positions: ['Links', 'Midden-links', 'Midden', 'Midden-rechts', 'Rechts'],
 
   editor: {
@@ -99,6 +111,7 @@ export const nl = {
     noMusic: 'Geen muziek',
     addSong: 'Liedje toevoegen…',
     removeMusic: 'Zonder muziek',
+    pickMusic: 'Muziek kiezen',
     loadingSong: 'Liedje laden…',
     songFailed: 'Dit bestand kan niet als muziek afgespeeld worden',
     musicLane: '♪ Muziek',

@@ -2,15 +2,12 @@ import { nl } from '../i18n/nl';
 import { AIR_EFFECTS, COLOR_HUES, COLOR_IDS, GROUND_EFFECTS, SIZE_IDS, shapeAfterSwitch, type EffectId } from '../engine/shells';
 import { TapTempo } from '../show/bpm';
 import { MAX_ANGLE, earliestBang, maxBackShift, type Cue } from '../show/model';
-import type { StoredSong } from '../show/store';
 import { h } from '../ui/dom';
 import type { EditorState } from './state';
 
 export interface InspectorHooks {
   preview(cue: Cue): void;
-  songs(): Promise<StoredSong[]>;
-  chooseSong(id: string | null): void;
-  addSongs(files: File[]): void;
+  openMusic(): void;
   detectedBpm(): number | null;
 }
 
@@ -200,22 +197,10 @@ export class Inspector {
     name.addEventListener('input', () => s.change(show => { show.name = name.value.trim() || show.name; }, 'name'));
     this.refreshers.push(() => { if (document.activeElement !== name) name.value = s.show.name; });
 
-    const music = h('select', { class: 'input' });
-    const file = h('input', { type: 'file', accept: 'audio/*', hidden: true, multiple: true });
-    const fillSongs = async () => {
-      const songs = await this.hooks.songs().catch(() => []);
-      music.replaceChildren(h('option', { value: '' }, nl.editor.noMusic),
-        ...songs.map(song => h('option', { value: song.id }, song.name)),
-        h('option', { value: '+' }, nl.editor.addSong));
-      music.value = s.show.music?.songId ?? '';
-    };
-    void fillSongs();
-    music.addEventListener('change', () => {
-      if (music.value === '+') { music.value = s.show.music?.songId ?? ''; file.click(); return; }
-      this.hooks.chooseSong(music.value || null);
-    });
-    file.addEventListener('change', () => { const f = [...(file.files ?? [])]; file.value = ''; if (f.length) this.hooks.addSongs(f); });
-    this.refreshers.push(() => { if (document.activeElement !== music && music.options.length) music.value = s.show.music?.songId ?? ''; });
+    // The song is picked, added and removed in a popup: here only what is chosen, as a button that opens it.
+    const music = h('button', { class: 'btn music-pick', 'aria-haspopup': 'dialog', title: nl.editor.pickMusic });
+    music.addEventListener('click', () => this.hooks.openMusic());
+    this.refreshers.push(() => { music.textContent = `♪ ${s.show.music?.songName ?? nl.editor.noMusic}`; });
 
     const bpm = h('input', { class: 'input', type: 'number', min: 30, max: 300, step: 0.1 });
     bpm.addEventListener('change', () => {
@@ -236,7 +221,7 @@ export class Inspector {
 
     this.body.append(
       h('label', { class: 'field' }, h('span', {}, nl.editor.name), name),
-      h('label', { class: 'field' }, h('span', {}, nl.editor.music), music), file,
+      h('div', { class: 'field' }, h('span', {}, nl.editor.music), music),
       h('label', { class: 'field' }, h('span', {}, nl.editor.bpm), h('div', { class: 'group' }, bpm, tap)), detected,
       h('p', { class: 'text-muted' }, nl.editor.emptyHint),
       h('p', { class: 'text-muted small' }, nl.editor.shortcuts),

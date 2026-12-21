@@ -258,3 +258,9 @@ body.recording #sky { cursor: cell; box-shadow: inset 0 0 0 3px var(--danger); }
 .angle-dial .dir { stroke: var(--accent, #f6c453); stroke-width: 2; stroke-linecap: round; }
 .angle-dial .burst { fill: var(--accent, #f6c453); }
 .angle-dial .spot { fill: #fff; }
+
+/* ---- Music popup (a native <dialog>: undo its own margins and colours) ---- */
+dialog.drawer { margin: 0; color: inherit; }
+dialog.drawer::backdrop { background: rgba(4, 6, 18, 0.55); }
+.show-list li.chosen { border-color: var(--accent); }
+.music-pick { width: 100%; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
