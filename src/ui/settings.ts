@@ -11,7 +11,7 @@ export interface SettingsHooks {
   calmChanged(on: boolean): void;
 }
 
-const MIX_ROWS: [BusId, readonly [string, string]][] = [['fireworks', nl.mix.fireworks], ['crowd', nl.mix.crowd], ['music', nl.mix.music]];
+const MIX_ROWS: [BusId, readonly [string, string]][] = [['fireworks', nl.mix.fireworks], ['music', nl.mix.music]];
 
 /** One panel for everything that isn't playing: surroundings and sound. Replaces v1's separate popups. */
 export class SettingsPanel {

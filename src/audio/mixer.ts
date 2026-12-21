@@ -5,7 +5,7 @@ import { ROOMS, fillImpulse } from './space';
  * The audio graph: one AudioContext, a bus per kind of sound, a shared reverb that sounds like the chosen place,
  * and the noise buffers the synth plays from. Created on the first user gesture (browsers require that).
  */
-export type BusId = 'fireworks' | 'crowd' | 'music';
+export type BusId = 'fireworks' | 'music';
 /** Inputs of a placed sound (see Mixer.spot). */
 export interface Spot { dry: AudioNode; hall: AudioNode }
 export interface BusSetting { on: boolean; volume: number }
@@ -15,12 +15,12 @@ const STORAGE_KEY = 'vuurwerk-geluid-v2';
 const V1_KEY = 'vuurwerk-geluid-v1';
 
 export function loadMix(): MixSettings {
-  const mix: MixSettings = { fireworks: { on: true, volume: 1 }, crowd: { on: true, volume: 1 }, music: { on: true, volume: 1 } };
+  const mix: MixSettings = { fireworks: { on: true, volume: 1 }, music: { on: true, volume: 1 } };
   try {
     const v2 = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (v2) { for (const k of Object.keys(mix) as BusId[]) Object.assign(mix[k], v2[k]); return mix; }
     const v1 = JSON.parse(localStorage.getItem(V1_KEY) || 'null');   // carry over v1's choices once
-    if (v1) { Object.assign(mix.fireworks, rename(v1.vuur)); Object.assign(mix.crowd, rename(v1.pub)); Object.assign(mix.music, rename(v1.muz)); }
+    if (v1) { Object.assign(mix.fireworks, rename(v1.vuur)); Object.assign(mix.music, rename(v1.muz)); }
   } catch { /* defaults */ }
   return mix;
 }
@@ -32,13 +32,12 @@ export function saveMix(mix: MixSettings): void {
 
 export class Mixer {
   readonly ctx: BaseAudioContext;
-  /** Noise that dies away fast (bangs), and plain noise (hiss, crowd). */
+  /** Noise that dies away fast (bangs), and plain noise (hiss, whistles). */
   readonly decayNoise: AudioBuffer;
   readonly noise: AudioBuffer;
-  /** Fireworks go to `fire` (dry) and `fireHall` (reverb send); the crowd has its own bus. */
+  /** Fireworks go to `fire` (dry) and `fireHall` (reverb send); music goes straight out. */
   readonly fire: GainNode;
   readonly fireHall: GainNode;
-  readonly crowd: GainNode;
   readonly hall: GainNode;
   /** Songs go straight to the speakers, past the compressor, so the fireworks don't pump the music. */
   readonly music: GainNode;
@@ -64,8 +63,6 @@ export class Mixer {
     this.setPlace(place);
 
     this.music = ctx.createGain(); this.music.connect(ctx.destination);
-    this.crowd = ctx.createGain(); this.crowd.connect(master);
-    const crowdSend = ctx.createGain(); crowdSend.gain.value = 0.3; this.crowd.connect(crowdSend); crowdSend.connect(this.hall);
     this.fire = ctx.createGain(); this.fire.connect(master);
     this.fireHall = ctx.createGain(); this.fireHall.connect(this.hall);
 
@@ -93,16 +90,15 @@ export class Mixer {
 
   apply(mix: MixSettings): void {
     this.mix = mix;
-    const t = this.ctx.currentTime, f = mix.fireworks, c = mix.crowd, m = mix.music;
+    const t = this.ctx.currentTime, f = mix.fireworks, m = mix.music;
     this.music.gain.setTargetAtTime(m.on ? m.volume : 0, t, 0.02);
     this.fire.gain.setTargetAtTime(f.on ? f.volume : 0, t, 0.02);
     this.fireHall.gain.setTargetAtTime(f.on ? 1 : 0, t, 0.02);
-    this.crowd.gain.setTargetAtTime(c.on ? c.volume : 0, t, 0.02);
   }
 
-  /** Sends a node to the speakers: fireworks with some reverb, or to the crowd bus. */
+  /** Sends a node to the speakers: fireworks with some reverb (with a spot: placed in space). */
   out(node: AudioNode, reverb: number, bus: BusId = 'fireworks', via?: Spot): void {
-    if (bus === 'crowd') { node.connect(this.crowd); return; }
+    if (bus === 'music') { node.connect(this.music); return; }
     node.connect(via?.dry ?? this.fire);
     if (reverb) { const s = this.ctx.createGain(); s.gain.value = reverb; node.connect(s); s.connect(via?.hall ?? this.fireHall); }
   }

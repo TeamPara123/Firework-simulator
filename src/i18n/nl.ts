@@ -52,7 +52,6 @@ export const nl = {
   places: { lake: 'Meer', forest: 'Bos', sea: 'Open zee', coast: 'Kust', city: 'Stad' },
   mix: {
     fireworks: ['Vuurwerk', 'Knallen, fluiten en gillen'],
-    crowd: ['Publiek', 'Gejuich en applaus'],
     music: ['Muziek', 'Het liedje van je show'],
     hear: (n: string) => `${n} horen`,
     volume: (n: string) => `Volume ${n}`,

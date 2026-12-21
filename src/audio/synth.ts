@@ -9,15 +9,19 @@ import { rnd } from '../util/random';
  * All functions take an absolute AudioContext time `t`, so they can be planned ahead exactly.
  */
 export class Synth {
-  private applauseUntil = 0;
   /** Where the sounds being made now come from; null = straight ahead, nearby. */
   private where: Spot | undefined;
   /** Weight (0..1) of the shell whose sound is being made: bigger shells thump deeper and longer. */
   private weight = 0.5;
-  /** How worked up the crowd is: rises with every burst, calms down over a few seconds. */
-  private excitement = 0;
-  private excitedAt = 0;
+  /**
+   * How much detail a sound gets (0.2..1): lower when many bursts sound at once, so a finale never asks
+   * more of the audio thread than it can render in time (that is what makes the sound stutter).
+   */
+  detail = 1;
   constructor(private readonly m: Mixer) {}
+
+  /** `n` repeats (pops, crackles, bells) scaled to the current detail, at least one. */
+  many(n: number): number { return Math.max(1, Math.round(n * this.detail)); }
 
   private get ctx() { return this.m.ctx; }
 
@@ -28,13 +32,7 @@ export class Synth {
     const p = placementFor(x, y, width);
     this.where = this.m.spot(p.pan, p.gain, p.cutoff, p.reverb);
     this.weight = weight;
-    try { make(); } finally { this.where = undefined; this.weight = 0.5; }
-  }
-
-  /** A burst of `weight` at time t: the crowd gets more excited (a finale makes them roar). */
-  excite(t: number, weight: number): void {
-    this.excitement = Math.min(1.5, this.excitement * Math.exp(-Math.max(0, t - this.excitedAt) / 4) + 0.15 + 0.2 * weight);
-    this.excitedAt = Math.max(this.excitedAt, t);
+    try { make(); } finally { this.where = undefined; this.weight = 0.5; this.detail = 1; }
   }
 
   /** Bang: low thump, a sharp click and decaying noise. rate ≥ 4 gives a tiny crackle instead. */
@@ -125,42 +123,6 @@ export class Synth {
     this.out(mix, 0.35);
     for (const x of [o, o2, l]) { x.start(t); x.stop(t + dur + 0.05); }
   }
-
-  /** Applause: many small claps at once; at most one round per second. */
-  applause(t: number): void {
-    if (!this.m.isOn('crowd') || t < this.applauseUntil) return;
-    this.applauseUntil = t + 1;
-    for (let i = 0; i < 28; i++) this.bang(t + rnd(0, 1.6), rnd(0.03, 0.06), 0, 5, 'crowd');
-  }
-
-  /** Crowd: swelling cheer, voices with vibrato, applause when it was a big one. */
-  cheer(t: number, strength: number): void {
-    if (!this.m.isOn('crowd')) return;
-    // A single shell gets polite interest, a burst of many a roar.
-    const mood = Math.exp(-Math.max(0, t - this.excitedAt) / 4) * this.excitement;
-    strength = Math.min(1.6, strength * (0.55 + Math.min(1, mood)));
-    const { ctx, m } = this;
-    for (const [fr, v] of [[550, 0.07], [1700, 0.05]]) {
-      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4;
-      f.frequency.setValueAtTime(fr * 0.8, t); f.frequency.linearRampToValueAtTime(fr * 1.2, t + 0.9);
-      const mod = ctx.createGain(); mod.gain.value = 0.6;
-      const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = rnd(5, 9); lg.gain.value = 0.4; l.connect(lg); lg.connect(mod.gain);
-      const g = ctx.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(v * strength, t + 0.4); g.gain.linearRampToValueAtTime(0.001, t + 1.8);
-      m.noiseSource(m.noise, t, 1, 1.9).connect(f).connect(mod).connect(g); this.out(g, 0.2, 'crowd');
-      l.start(t); l.stop(t + 1.9);
-    }
-    for (let i = 0; i < 2 + Math.round(4 * strength); i++) {
-      const s = t + rnd(0, 0.8), f0 = rnd(200, 520), o = ctx.createOscillator(), vg = ctx.createGain();
-      o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, s); o.frequency.linearRampToValueAtTime(f0 * 1.4, s + 0.5);
-      const vb = ctx.createOscillator(), vbg = ctx.createGain(); vb.frequency.value = 5.5; vbg.gain.value = 5; vb.connect(vbg); vbg.connect(o.frequency);
-      vg.gain.setValueAtTime(0.001, s); vg.gain.linearRampToValueAtTime(0.035, s + 0.12); vg.gain.exponentialRampToValueAtTime(0.001, s + 0.8);
-      for (const fr of [rnd(700, 950), rnd(1100, 1500)]) {
-        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fr; f.Q.value = 5; o.connect(f); f.connect(vg);
-      }
-      this.out(vg, 0.3, 'crowd'); o.start(s); vb.start(s); o.stop(s + 0.9); vb.stop(s + 0.9);
-    }
-    if (strength > 0.6) this.applause(t + 0.7);
-  }
 }
 
 /** Each effect has its own sound: `launch` for the flight up, `burst` for the explosion (t = moment of the bang). */
@@ -170,95 +132,88 @@ const quiet = () => {};
 export const EFFECT_SOUNDS: Record<EffectId, EffectSound> = {
   peony: {
     launch: (s, t, d) => s.whistle(t, 500, 900, d, 0.04),
-    burst: (s, t, w) => { s.bang(t, 0.5 + 0.5 * w, 900, 0.55); s.cheer(t + 0.25, w); },
+    burst: (s, t, w) => { s.bang(t, 0.5 + 0.5 * w, 900, 0.55); },
   },
   chrys: {
     launch: (s, t, d) => s.whistle(t, 700, 1500, d, 0.035),
     burst: (s, t, w) => {
       s.bang(t, 0.45 + 0.4 * w, 1100, 0.7); s.hiss(t + 0.1, 1.8, 0.1, 3500);
-      for (let i = 0; i < 6; i++) s.bang(t + rnd(0.2, 1.4), 0.12, 5000, 6);
-      s.cheer(t + 0.3, w);
+      for (let i = s.many(6); i > 0; i--) s.bang(t + rnd(0.2, 1.4), 0.12, 5000, 6);
     },
   },
   willow: {
     launch: (s, t, d) => s.whistle(t, 220, 480, d, 0.05),
-    burst: (s, t, w) => { s.bang(t, 0.6 + 0.4 * w, 500, 0.35); s.hiss(t + 0.15, 1.9, 0.07, 2000); s.cheer(t + 0.4, w); },
+    burst: (s, t, w) => { s.bang(t, 0.6 + 0.4 * w, 500, 0.35); s.hiss(t + 0.15, 1.9, 0.07, 2000); },
   },
   ring: {
     launch: (s, t, d) => s.whistle(t + Math.max(0, d - 0.35), 1200, 1900, 0.35, 0.05),
-    burst: (s, t, w) => { s.bang(t, 0.35, 2600, 1.3); s.bloop(t, 520, 160, 0.18 + 0.1 * w); s.cheer(t + 0.2, w * 0.6); },
+    burst: (s, t, w) => { s.bang(t, 0.35, 2600, 1.3); s.bloop(t, 520, 160, 0.18 + 0.1 * w); },
   },
   heart: {
     launch: (s, t, d) => s.whistle(t, 600, 720, d, 0.03),
-    burst: (s, t, w) => { s.bang(t, 0.3, 1200, 0.8); [660, 880, 1320].forEach((f, i) => s.bell(t + 0.1 + i * 0.16, f, 0.1)); s.cheer(t + 0.3, w); },
+    burst: (s, t) => { s.bang(t, 0.3, 1200, 0.8); [660, 880, 1320].forEach((f, i) => s.bell(t + 0.1 + i * 0.16, f, 0.1)); },
   },
   star: {
     launch: (s, t, d) => s.whistle(t, 900, 2400, d, 0.035),
-    burst: (s, t, w) => {
+    burst: (s, t) => {
       s.bang(t, 0.3, 3000, 1);
-      for (let i = 0; i < 6; i++) s.bell(t + 0.05 + i * 0.07, 1000 + i * 230, 0.06, 'triangle');
-      s.cheer(t + 0.3, w * 0.7);
+      for (let i = 0, k = s.many(6); i < k; i++) s.bell(t + 0.05 + i * 0.07, 1000 + i * 230, 0.06, 'triangle');
     },
   },
   crackle: {
     launch: (s, t, d) => s.whistle(t, 1000, 1700, d, 0.03),
-    burst: (s, t, w) => {
+    burst: (s, t) => {
       s.bang(t, 0.3, 1500, 0.9);
-      for (let i = 0; i < 16; i++) s.bang(t + rnd(0.1, 1.6), rnd(0.1, 0.22), 6000, 7);
-      s.cheer(t + 0.5, w * 0.6);
+      for (let i = s.many(16); i > 0; i--) s.bang(t + rnd(0.1, 1.6), rnd(0.1, 0.22), 6000, 7);
     },
   },
   scream: {
     launch: (s, t, d) => s.whistle(t, 800, 4300, d, 0.11),
     burst: (s, t) => {
       s.bang(t, 0.45, 1000, 0.6);
-      for (let i = 0; i < 12; i++) s.whistle(t + rnd(0.05, 1.2), rnd(3000, 4600), rnd(500, 1100), rnd(0.7, 1.4), 0.08);
-      s.cheer(t + 0.3, 1);
+      for (let i = s.many(12); i > 0; i--) s.whistle(t + rnd(0.05, 1.2), rnd(3000, 4600), rnd(500, 1100), rnd(0.7, 1.4), 0.08);
     },
   },
   dahlia: {
     launch: (s, t, d) => s.whistle(t, 450, 800, d, 0.04),
-    burst: (s, t, w) => { s.bang(t, 0.55 + 0.4 * w, 800, 0.5); s.hiss(t + 0.2, 1.5, 0.05, 2500); s.cheer(t + 0.3, w); },
+    burst: (s, t, w) => { s.bang(t, 0.55 + 0.4 * w, 800, 0.5); s.hiss(t + 0.2, 1.5, 0.05, 2500); },
   },
   palm: {
     launch: (s, t, d) => s.whistle(t, 260, 520, d, 0.05),
-    burst: (s, t, w) => { s.bang(t, 0.65 + 0.35 * w, 450, 0.32); s.hiss(t + 0.1, 1.9, 0.08, 1800); s.cheer(t + 0.4, w); },
+    burst: (s, t, w) => { s.bang(t, 0.65 + 0.35 * w, 450, 0.32); s.hiss(t + 0.1, 1.9, 0.08, 1800); },
   },
   kamuro: {
     launch: (s, t, d) => s.whistle(t, 240, 460, d, 0.045),
     burst: (s, t, w) => {
       s.bang(t, 0.55 + 0.4 * w, 600, 0.4); s.hiss(t + 0.15, 1.9, 0.1, 3000);
-      for (let i = 0; i < 10; i++) s.bang(t + rnd(0.5, 2.4), rnd(0.05, 0.1), 6000, 7);
-      s.cheer(t + 0.6, w);
+      for (let i = s.many(10); i > 0; i--) s.bang(t + rnd(0.5, 2.4), rnd(0.05, 0.1), 6000, 7);
     },
   },
   crossette: {
     launch: (s, t, d) => s.whistle(t, 700, 1300, d, 0.035),
     burst: (s, t, w) => {
       s.bang(t, 0.4 + 0.3 * w, 1200, 0.8);
-      for (let i = 0; i < 8; i++) s.bang(t + 0.5 + rnd(0, 0.12), rnd(0.12, 0.2), 2200, 1.4);   // the stars cracking open
-      s.cheer(t + 0.7, w * 0.8);
+      for (let i = s.many(8); i > 0; i--) s.bang(t + 0.5 + rnd(0, 0.12), rnd(0.12, 0.2), 2200, 1.4);   // the stars cracking open
     },
   },
   strobe: {
     launch: (s, t, d) => s.whistle(t, 900, 1600, d, 0.03),
-    burst: (s, t, w) => {
+    burst: (s, t) => {
       s.bang(t, 0.35, 1400, 0.9);
-      for (let i = 0; i < 20; i++) s.bang(t + 0.2 + i * 0.09 + rnd(0, 0.03), 0.07, 5000, 6);
-      s.cheer(t + 0.4, w * 0.6);
+      for (let i = 0, k = s.many(20); i < k; i++) s.bang(t + 0.2 + i * (1.8 / k) + rnd(0, 0.03), 0.07, 5000, 6);   // fewer pops, same length
     },
   },
   change: {
     launch: (s, t, d) => s.whistle(t, 600, 1100, d, 0.035),
-    burst: (s, t, w) => { s.bang(t, 0.5 + 0.4 * w, 900, 0.55); s.bell(t + 0.9, 740, 0.05); s.cheer(t + 0.3, w); },
+    burst: (s, t, w) => { s.bang(t, 0.5 + 0.4 * w, 900, 0.55); s.bell(t + 0.9, 740, 0.05); },
   },
   double: {
     launch: (s, t, d) => s.whistle(t, 500, 1000, d, 0.04),
-    burst: (s, t, w) => { s.bang(t, 0.4 + 0.3 * w, 1000, 0.7); s.bang(t + 0.55, 0.55 + 0.4 * w, 800, 0.5); s.cheer(t + 0.8, w); },
+    burst: (s, t, w) => { s.bang(t, 0.4 + 0.3 * w, 1000, 0.7); s.bang(t + 0.55, 0.55 + 0.4 * w, 800, 0.5); },
   },
   salute: {
     launch: (s, t, d) => s.whistle(t, 400, 700, d, 0.025),
-    burst: (s, t, w) => { s.bang(t, 1, 2400, 1.25); s.bang(t + 0.01, 0.6 + 0.3 * w, 500, 0.3); s.cheer(t + 0.35, 0.5 + 0.5 * w); },
+    burst: (s, t, w) => { s.bang(t, 1, 2400, 1.25); s.bang(t + 0.01, 0.6 + 0.3 * w, 500, 0.3); },
   },
   candle: {   // a dull pop from the tube, a soft crackle where the ball burns out
     launch: (s, t) => s.bloop(t, 220, 90, 0.25),
@@ -270,7 +225,7 @@ export const EFFECT_SOUNDS: Record<EffectId, EffectSound> = {
   },
   mine: {
     launch: quiet,
-    burst: (s, t, w) => { s.bang(t, 0.5 + 0.3 * w, 700, 0.6); s.hiss(t, 1.2, 0.08, 2500); s.cheer(t + 0.4, w * 0.6); },
+    burst: (s, t, w) => { s.bang(t, 0.5 + 0.3 * w, 700, 0.6); s.hiss(t, 1.2, 0.08, 2500); },
   },
   fountain: {
     launch: quiet,
@@ -280,24 +235,43 @@ export const EFFECT_SOUNDS: Record<EffectId, EffectSound> = {
   },
 };
 
+/** Counts events in the last `window` seconds of audio time. */
+export class Density {
+  private times: number[] = [];
+  constructor(private readonly window: number) {}
+  /** Adds an event at t and returns how many fall within the window around it, this one included. */
+  add(t: number): number {
+    this.times = this.times.filter(x => Math.abs(t - x) < this.window);
+    this.times.push(t);
+    return this.times.length;
+  }
+}
+
+/** Full detail up to 3 bursts at once, down to a fifth at 11 or more. */
+export const detailFor = (busy: number): number => Math.max(0.2, Math.min(1, 1.3 - 0.1 * busy));
+
 /** Effects whose stray whistles after the burst would sound wrong. */
 const NO_STRAYS = new Set<EffectId>(['scream', 'candle', 'fancake', 'mine', 'fountain', 'salute']);
 
 /** Connects the engine to the synth: mortar + whistle on launch, the effect's bang plus stray whistles on burst. */
 export function fireworkSounds(getSynth: () => Synth | null, now: () => number, width: () => number): FireworkSounds {
+  const bursts = new Density(1.5), launches = new Density(1.5);
   return {
     launch(effect, flight, x) {
       const s = getSynth(); if (!s) return;
-      const t = now();
-      s.placed(x, 1, width(), 0.5, () => { if (kindOf(effect) === 'shell') s.mortar(t, flight); EFFECT_SOUNDS[effect].launch(s, t, flight); });
+      const t = now(), busy = launches.add(t);
+      s.placed(x, 1, width(), 0.5, () => {
+        if (kindOf(effect) === 'shell') s.mortar(t, flight);
+        if (busy <= 6) EFFECT_SOUNDS[effect].launch(s, t, flight);   // in a barrage the whistles drown anyway
+      });
     },
     burst(effect, delay, weight, duration, at) {
       const s = getSynth(); if (!s) return;
       const t = now() + delay;
-      if (kindOf(effect) === 'shell') s.excite(t, weight);   // fountain sprays and candle balls don't count as bursts
+      s.detail = detailFor(bursts.add(t));
       s.placed(at.x, at.y, width(), weight, () => {
         EFFECT_SOUNDS[effect].burst(s, t, weight, duration);
-        if (!NO_STRAYS.has(effect)) for (let i = 0; i < 3; i++) s.whistle(t + rnd(0, 0.6), rnd(2500, 3600), rnd(700, 1200), 0.8, 0.05);
+        if (!NO_STRAYS.has(effect)) for (let i = Math.floor(3 * s.detail); i > 0; i--) s.whistle(t + rnd(0, 0.6), rnd(2500, 3600), rnd(700, 1200), 0.8, 0.05);
       });
     },
   };
