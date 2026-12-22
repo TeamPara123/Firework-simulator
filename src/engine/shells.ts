@@ -222,3 +222,17 @@ export function launchSpeedFor(h: number, k: number, g: number): number {
 
 /** Seconds between the flash and the bang: sound travels slower than light, higher bursts are farther away. */
 export const soundDelay = (y: number): number => 0.25 + 0.72 * (1 - y);
+
+/** Seconds until the last star of a burst (its trail included) is out, at most. */
+const BURN: Record<Exclude<EffectId, 'mine' | 'fountain'>, number> = {
+  peony: 1.45, chrys: 2.15, willow: 2.95, ring: 1.45, heart: 1.45, star: 1.45, crackle: 1.7, dahlia: 2.4, palm: 3, kamuro: 4.1,
+  crossette: 1.6, strobe: 2.45, change: 2.05, double: 2.05, salute: 0.55, candle: 0.5, fancake: 0.5, scream: 1.95,
+};
+
+/** Seconds a shot keeps burning after its bang; a fountain's shot sprays for `spray` seconds first. */
+export function burnTime(effect: EffectId, y: number, spray: number): number {
+  if (effect === 'fountain') return spray + 1.5;
+  if (effect !== 'mine') return BURN[effect];
+  const v = launchSpeedFor(Math.max(0.05, 1 - y) * 1.05, STAR.drag, STAR.gravity);
+  return Math.log(1 + (STAR.drag * v) / STAR.gravity) / STAR.drag + 1.2;
+}

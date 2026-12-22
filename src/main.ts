@@ -226,14 +226,15 @@ const playbar = new Playbar({
   hiddenChanged: hidden => { if (hidden) settings.close(); },
 });
 // ---- Video ----
-const videoDialog = new VideoDialog(async (show, progress, signal) => {
-  ensureAudio();   // the song is decoded on the audio context
-  // A copy: the show may not change between the sound and the picture, which are made one after the other.
-  return exportVideo({ show: structuredClone(show), song: await loadSong(show), scene: structuredClone(sceneChoice), mix: structuredClone(mix) }, progress, signal);
+const videoDialog = new VideoDialog({
+  song: show => { ensureAudio(); return loadSong(show); },   // the song is decoded on the audio context
+  make: (show, song, range, progress, signal) =>
+    exportVideo({ show, song, range, scene: structuredClone(sceneChoice), mix: structuredClone(mix) }, progress, signal),
 });
 function makeVideo(show: Show): void {
   if (player.isPlaying) player.pause();   // the export is made on its own; the screen needn't compete for time
-  void videoDialog.start(show);
+  // A copy: the show may not change between the sound and the picture, which are made one after the other.
+  void videoDialog.open(structuredClone(show));
 }
 
 const showsDialog = new ShowsDialog({ play: s => void playShow(s), edit: s => void editShow(s), create: () => void createShow(), video: makeVideo });

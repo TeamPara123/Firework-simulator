@@ -4,7 +4,7 @@ import type { Song } from '../audio/music';
 import { showEnd, type Show } from './model';
 
 /** Time after the last burst before a show counts as finished (the stars still have to fade). */
-const TAIL_MS = 4000;
+export const TAIL_MS = 4000;
 
 export interface PlayerHooks {
   clock: TransportClock;
